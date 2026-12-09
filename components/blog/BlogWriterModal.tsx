@@ -19,17 +19,19 @@ import { FORMATS, formatById, type FormatId } from '@/lib/blog-formats';
 
 export type WrittenDraft = BlogDraft & { model: string; machine: Machine; topic: string; topicId: string | null; format: FormatId };
 
-export default function BlogWriterModal({ companyId, writtenTopicIds, suggestedFormat, onWritten, onClose }: {
+export default function BlogWriterModal({ companyId, writtenTopicIds, suggestedFormat, suggestedMachine = 'backhoe', onWritten, onClose }: {
   companyId: string;
   /** Topics that already have a post, draft or published. */
   writtenTopicIds: ReadonlySet<string>;
   /** The format no recent post has used (lib/blog-formats.ts nextFormat), chosen to start with. */
   suggestedFormat: FormatId;
+  /** The subject with the fewest posts (lib/blog.ts leastCoveredMachine): the writer starts on it. */
+  suggestedMachine?: Machine;
   /** Called with the draft once it is written. The page saves it and opens it. */
   onWritten: (draft: WrittenDraft) => Promise<void>;
   onClose: () => void;
 }) {
-  const [machine, setMachine] = useState<Machine>('backhoe');
+  const [machine, setMachine] = useState<Machine>(suggestedMachine);
   const [topicId, setTopicId] = useState<string | null>(null);
   const [ownTopic, setOwnTopic] = useState('');
   const [notes, setNotes] = useState('');

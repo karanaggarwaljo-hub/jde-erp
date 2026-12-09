@@ -8,7 +8,7 @@ import SummaryLine from '@/components/SummaryLine';
 import RowMenu from '@/components/RowMenu';
 import BlogWriterModal, { type WrittenDraft } from '@/components/blog/BlogWriterModal';
 import BlogEditor, { type BlogPatch, type BlogPost } from '@/components/blog/BlogEditor';
-import { indiaWhen, machineLabel, postState, postUrl, topicCoverage, uniqueSlug, whatsappShareUrl } from '@/lib/blog';
+import { indiaWhen, leastCoveredMachine, machineLabel, postState, postUrl, topicCoverage, uniqueSlug, whatsappShareUrl } from '@/lib/blog';
 import { DEFAULT_FORMAT, formatLabel, nextFormat, type FormatId } from '@/lib/blog-formats';
 
 /**
@@ -248,7 +248,7 @@ export default function BlogAdminPage() {
       )}
 
       {writing && activeCompany && (
-        <BlogWriterModal companyId={activeCompany.id} writtenTopicIds={writtenTopicIds} suggestedFormat={nextUp} onWritten={saveWritten} onClose={() => setWriting(false)} />
+        <BlogWriterModal companyId={activeCompany.id} writtenTopicIds={writtenTopicIds} suggestedFormat={nextUp} suggestedMachine={leastCoveredMachine(posts)} onWritten={saveWritten} onClose={() => setWriting(false)} />
       )}
     </div>
   );

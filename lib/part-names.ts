@@ -65,7 +65,9 @@ export const SHOP_WORDS: readonly (readonly string[])[] = [
   ['diesel', 'disel', 'deasel', 'diesal'],
   ['brake', 'break'],
   ['hub', 'hos', 'hus'],
-  ['king pin carrier', 'kpc'],
+  // KPC is the kingpost (the backhoe's swing post and its pins and bushes), not the front axle's
+  // king pin carrier, which is a different part.
+  ['kingpost', 'king post', 'kpc'],
   ['new model', 'nm'],
   ['old model', 'om'],
 ];
@@ -149,7 +151,7 @@ function findWord(typed: string, words: readonly string[], text: string): WordHi
   return null;
 }
 
-/** The query again with a shop phrase written as its short word ("king pin carrier" → "kpc"), so
+/** The query again with a shop phrase written as its short word ("king post" → "kpc"), so
  *  the long and short ways of saying it find each other in both directions. */
 function queryForms(words: string[]): Array<{ words: string[]; how: string }> {
   const forms = [{ words, how: '' }];
