@@ -141,7 +141,7 @@ export default function ProfitReport({ companyId, companyName, period, periodLab
           color={totals.profit >= 0 ? 'var(--color-success)' : 'var(--color-danger)'} bg={totals.profit >= 0 ? 'var(--color-success-bg)' : 'var(--color-danger-bg)'}
           note="Sales less their cost, before expenses" />
         <Stat title="Margin" value={totals.marginPercent === null ? 'Not known' : `${totals.marginPercent.toFixed(1)}%`} icon={Percent} color="var(--chart-amber)" bg="var(--color-warning-bg)"
-          note="Profit as a share of sales" />
+          note="Profit on cost (profit ÷ cost)" />
       </div>
 
       {totals.uncostedLines > 0 && (

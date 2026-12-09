@@ -150,8 +150,8 @@ export function hasNoSalePrice(part: QuickPart, draft?: RowDraft): boolean {
 export type BulkRule =
   /** Raise (a positive percent) or lower (a negative one) each sale price by that much. */
   | { kind: 'percent'; percent: number }
-  /** Price each part from its cost so the margin comes to this. Margin is on the sale price, the
-   *  same way lib/margin.ts and the Margin column work it out: cost ₹800 at 20% is ₹1,000. */
+  /** Price each part from its cost with this much profit on the cost, the same way lib/margin.ts
+   *  and the Margin column work it out: cost ₹800 at 25% is ₹1,000. */
   | { kind: 'margin'; percent: number };
 
 /** Round a worked-out price to the nearest ₹1, ₹5 or ₹10; 0 keeps the paise. */
@@ -172,8 +172,8 @@ export function bulkPriceFor(part: QuickPart, draft: RowDraft | undefined, rule:
     return roundPrice(sale * (1 + rule.percent / 100), rounding);
   }
   const cost = effectiveValue(part, draft, 'cost');
-  if (!(cost > 0) || rule.percent < 0 || rule.percent >= 100) return null;
-  return roundPrice(cost / (1 - rule.percent / 100), rounding);
+  if (!(cost > 0) || rule.percent < 0) return null;
+  return roundPrice(cost * (1 + rule.percent / 100), rounding);
 }
 
 export type BulkResult = {

@@ -265,7 +265,7 @@ export default function ChangePricesPage() {
     }
     return null;
   })();
-  const bulkTooHigh = bulkMode === 'margin' ? (percent ?? 0) >= 100 : bulkMode === 'lower' && (percent ?? 0) >= 100;
+  const bulkTooHigh = bulkMode === 'lower' && (percent ?? 0) >= 100;
 
   const applyBulk = () => {
     if (!rule || visible.length === 0) return;
@@ -368,9 +368,9 @@ export default function ChangePricesPage() {
               </div>
               <div className="flex items-center gap-3" style={{ flexWrap: 'wrap' }}>
                 <label className="flex items-center gap-2" htmlFor="bulk-percent">
-                  <span>{bulkMode === 'margin' ? 'Keep a margin of' : 'By'}</span>
+                  <span>{bulkMode === 'margin' ? 'Add a profit on cost of' : 'By'}</span>
                   <input id="bulk-percent" type="text" inputMode="decimal" className="form-input" style={{ width: '84px', textAlign: 'right' }}
-                    placeholder={bulkMode === 'margin' ? '20' : '5'} value={bulkPercent} onChange={(event) => setBulkPercent(event.target.value)} />
+                    placeholder={bulkMode === 'margin' ? '25' : '5'} value={bulkPercent} onChange={(event) => setBulkPercent(event.target.value)} />
                   <span>%</span>
                 </label>
                 <label className="flex items-center gap-2" htmlFor="bulk-rounding">
@@ -395,7 +395,7 @@ export default function ChangePricesPage() {
                       ? <>For example, {example.name}: cost ₹{money(example.cost)}, so sale price <strong>₹{money(example.to)}</strong>.</>
                       : <>For example, {example.name}: ₹{money(example.from)} becomes <strong>₹{money(example.to)}</strong>.</>
                     : bulkMode === 'margin'
-                      ? 'Sets each sale price from its cost. A part that cost ₹800 at a 20% margin sells for ₹1,000.'
+                      ? 'Sets each sale price from its cost. A part that cost ₹800, with 25% profit on cost, sells for ₹1,000.'
                       : 'Use Find, Brand and Category below first to choose which parts this applies to.'}
                 {' '}This only fills in the boxes. Nothing is saved until you press Save changes.
               </p>

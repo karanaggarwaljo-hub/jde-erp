@@ -121,19 +121,20 @@ test('raising by a percentage moves each sale price by that much', () => {
 });
 
 test('a margin rule prices from cost the way the Margin column reads it back', () => {
-  // Cost 800 at a 20% margin is 1000: (1000 - 800) / 1000 = 20%.
-  assert.equal(bulkPriceFor(FILTER, undefined, { kind: 'margin', percent: 20 }, 1), 1000);
-  assert.equal(bulkPriceFor(PIN, undefined, { kind: 'margin', percent: 25 }, 5), 160);
+  // Cost 800 with 25% profit on cost is 1000: (1000 - 800) / 800 = 25%.
+  assert.equal(bulkPriceFor(FILTER, undefined, { kind: 'margin', percent: 25 }, 1), 1000);
+  assert.equal(bulkPriceFor(PIN, undefined, { kind: 'margin', percent: 25 }, 5), 150);
+  // More than 100% on cost is a real price (₹1,200 bought, ₹8,500 sold is 608%).
+  assert.equal(bulkPriceFor(FILTER, undefined, { kind: 'margin', percent: 150 }, 1), 2000);
   // And it follows a cost typed on the same row.
-  assert.equal(bulkPriceFor(FILTER, { cost: '900' }, { kind: 'margin', percent: 10 }, 1), 1000);
+  assert.equal(bulkPriceFor(FILTER, { cost: '900' }, { kind: 'margin', percent: 10 }, 1), 990);
 });
 
 test('a rule with nothing to work from leaves the part alone', () => {
   // No sale price to raise, no cost to price from.
   assert.equal(bulkPriceFor(UNPRICED, undefined, { kind: 'percent', percent: 5 }, 1), null);
   assert.equal(bulkPriceFor(UNPRICED, undefined, { kind: 'margin', percent: 20 }, 1), null);
-  // Nonsense rules: a 100% margin is an infinite price, and -100% is a price of nothing.
-  assert.equal(bulkPriceFor(FILTER, undefined, { kind: 'margin', percent: 100 }, 1), null);
+  // Nonsense rules: a price below cost from a "profit" rule, and -100% is a price of nothing.
   assert.equal(bulkPriceFor(FILTER, undefined, { kind: 'margin', percent: -5 }, 1), null);
   assert.equal(bulkPriceFor(FILTER, undefined, { kind: 'percent', percent: -100 }, 1), null);
   assert.equal(bulkPriceFor(FILTER, undefined, { kind: 'percent', percent: Number.NaN }, 1), null);
