@@ -37,6 +37,9 @@ export type Customer = {
   phone: string;
   email: string;
   gstin: string;
+  /** As noted from the GST portal (lib/gstin.ts): the bill warns when it is suspended or cancelled. */
+  gst_status?: string | null;
+  gst_checked_on?: string | null;
   address: string;
   /** Optional. Blank means goods go to the billing address, and Ship To repeats it. */
   shipping_address?: string | null;

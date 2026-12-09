@@ -32,6 +32,9 @@ type Customer = {
   phone: string;
   email: string;
   gstin: string;
+  /** As noted from the GST portal (lib/gstin.ts); blank is not checked. */
+  gst_status?: string | null;
+  gst_checked_on?: string | null;
   address: string;
   shipping_address?: string | null;
   type: string;
@@ -393,7 +396,7 @@ export default function CustomersPage() {
                           </div>
                         </td>
                         <td>
-                          <GstinCheck gstin={customer.gstin} />
+                          <GstinCheck gstin={customer.gstin} status={customer.gst_status} checkedOn={customer.gst_checked_on} />
                         </td>
                         <td>
                           {customer.type
