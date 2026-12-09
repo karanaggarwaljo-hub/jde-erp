@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation';
 import { ArrowLeft, FileDown, Printer } from 'lucide-react';
 import { useCompany } from '@/components/CompanyProvider';
 import TallyInvoiceSheet from '@/components/sales/TallyInvoiceSheet';
+import EwayBillPanel from '@/components/sales/EwayBillPanel';
 import { useCompanyTable } from '@/lib/useCompanyTable';
 import { type Customer, type Invoice, type InvoiceItem } from '@/lib/sales-types';
 import { type SalesReturnRow } from '@/lib/client-sales-returns';
@@ -31,7 +32,7 @@ export default function SalesInvoicePrintPage() {
   // Invoice numbers never contain "%", so decoding cannot change any other number.
   const id = safeDecode(rawId);
   const { activeCompany } = useCompany();
-  const { rows: invoices, loading: invoicesLoading } = useCompanyTable<Invoice>('invoices');
+  const { rows: invoices, loading: invoicesLoading, reload: reloadInvoices } = useCompanyTable<Invoice>('invoices');
   const { rows: invoiceItems, loading: itemsLoading } = useCompanyTable<InvoiceItem>('invoice_items');
   const { rows: customers } = useCompanyTable<Customer>('customers');
   const { rows: salesReturns } = useCompanyTable<SalesReturnRow>('sales_returns');
@@ -57,6 +58,8 @@ export default function SalesInvoicePrintPage() {
   const doc = useMemo(() => invoice
     ? invoicePrintDoc(invoice, { items: invoiceItems, customers, returns: salesReturns, parts, company: activeCompany as TallyCompany | null })
     : null, [invoice, invoiceItems, customers, salesReturns, parts, activeCompany]);
+
+  const customer = invoice ? customers.find((row) => row.name === invoice.customer) : undefined;
 
   if (loading && !invoice) {
     return <div className="empty-state"><p className="empty-state-title">Loading invoice…</p></div>;
@@ -93,6 +96,17 @@ export default function SalesInvoicePrintPage() {
           </button>
         </div>
       </div>
+      {activeCompany && (
+        <EwayBillPanel
+          key={`${invoice.id}:${invoice.eway_bill_no ?? ''}`}
+          doc={doc}
+          invoice={invoice}
+          companyId={activeCompany.id}
+          companyAddress={String((activeCompany as TallyCompany | null)?.address ?? '')}
+          deliveryAddress={String(customer?.shipping_address || customer?.address || '')}
+          onSaved={() => { void reloadInvoices(); }}
+        />
+      )}
       <div className="invoice-sheet" style={{ background: '#fff', padding: 24, overflowX: 'auto' }}>
         <TallyInvoiceSheet doc={doc} copyLabel={COPY_LABELS.original} />
       </div>

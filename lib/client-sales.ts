@@ -148,3 +148,9 @@ export function getInvoiceCost(companyId: string, invoiceId: string) {
     return (await res.json()) as InvoiceCost;
   });
 }
+
+/** Puts the e-way bill number the government's site gave back on a bill (blank takes it off). The
+ *  vehicle goes in "Dispatched through" when that is empty. */
+export function saveEwayBillNo(companyId: string, invoiceId: string, ewayBillNo: string, vehicleNo: string) {
+  return postJson<{ ok: true; ewayBillNo: string | null; dispatchedThrough: string | null }>('/api/sales/eway-bill', { companyId, invoiceId, ewayBillNo, vehicleNo });
+}

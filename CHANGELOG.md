@@ -2,6 +2,25 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-09 — E-way bills from the bill page
+
+You asked what to do when a bill needs an e-way bill, and asked for the ERP to make it easier.
+
+- **When it's needed:** a bill over Rs. 50,000 (GST included) whose goods leave in a vehicle. The bill
+  page now says so in a yellow box when such a bill has no e-way bill number yet. Mohali, Zirakpur
+  and Panchkula are other states, so the limit always applies there.
+- **Make e-way bill** opens a panel on the bill. Check the vehicle number (taken from "Dispatched
+  through" when it is written there) and the two PIN codes (taken from your address and the
+  customer's when they end with one). Distance can be left blank; the site works it out.
+- **Download e-way bill file**, then on ewaybillgst.gov.in go to e-Way Bill → Generate Bulk, choose
+  the file and press Upload & Generate. Nothing has to be typed into the site again.
+- **Type the 12-digit number back** in the panel and press Save number. It prints on the bill under
+  E-Way Bill No., and the saved PDF is redrawn with it.
+- The panel also lists every value the e-way bill carries (from, to, value, tax, HSN codes), so it
+  can be typed by hand if the site ever refuses the file. It says plainly what is missing first: a
+  PIN code, a part without an HSN code, a bill older than 180 days, or a cancelled bill.
+- Bills of Rs. 50,000 or less show only a small "E-way bill" button, for when a customer asks for one.
+
 ## 2026-11-24 — Bills: part numbers optional, and three lines taken off
 
 You asked for part numbers on bills to be optional, and for some lines to come off the bill.
