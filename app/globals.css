@@ -2295,6 +2295,16 @@ Modal
 .part-picker-meta { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
 
 .part-picker-empty { padding: 10px; }
+/* A party's GST number and whether it is a real GSTIN (components/GstinCheck.tsx). */
+.gstin-cell { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.gstin-mark { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 600; }
+.gstin-mark-ok { color: var(--color-success); }
+.gstin-mark-wrong { color: var(--color-danger); }
+.gstin-status-btn { padding: 2px 6px; font-size: 12px; }
+.gstin-check { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.gstin-check-ok { color: var(--color-success); }
+.gstin-check-wrong { color: var(--color-danger); }
+
 /* After a part was found under a customer's word: offer to remember that word for it. */
 .part-picker-remember {
   display: flex;

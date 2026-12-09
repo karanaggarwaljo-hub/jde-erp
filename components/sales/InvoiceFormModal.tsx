@@ -22,6 +22,7 @@
 
 import { PLACE_OF_SUPPLY_OPTIONS } from '@/lib/gst-supply';
 import { INVOICE_NUMBER_MAX } from '@/lib/invoice-number';
+import GstinCheck from '@/components/GstinCheck';
 import { useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import MoneyPicker from '@/components/money/MoneyPicker';
 import type { MoneyChoice } from '@/lib/money-book';
@@ -185,7 +186,7 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
               {selectedCustomer ? (
                 <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
                   {selectedCustomer.gstin
-                    ? <span className="pn-chip">GSTIN {selectedCustomer.gstin}</span>
+                    ? <GstinCheck gstin={selectedCustomer.gstin} />
                     : <span className="text-muted text-sm">No GSTIN on file</span>}
                   {selectedCustomer.address && (
                     <span className="text-muted text-sm truncate" style={{ maxWidth: '260px' }}>{selectedCustomer.address}</span>

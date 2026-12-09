@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, FormEvent, useMemo, useState } from 'react';
+import GstinCheck from '@/components/GstinCheck';
 import { Plus, Search, Phone, Mail, Sparkles, Truck, ChevronLeft, ChevronRight } from 'lucide-react';
 import SummaryLine from '@/components/SummaryLine';
 import { money, wholeMoney } from '@/lib/money';
@@ -265,9 +266,7 @@ export default function SuppliersPage() {
                         </div>
                       </td>
                       <td>
-                        {supplier.gstin
-                          ? <span className="pn-chip">{supplier.gstin}</span>
-                          : <span className="text-muted text-sm">Not provided</span>}
+                        <GstinCheck gstin={supplier.gstin} />
                       </td>
                       <td>
                         {supplier.category
@@ -332,7 +331,7 @@ export default function SuppliersPage() {
       <div className="modal-body flex flex-col gap-4"><div className="form-group"><label className="form-label">Supplier Company Name *</label><input className="form-input" required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></div>
         <div className="form-grid-2"><div className="form-group"><label className="form-label">Category</label><select className="form-input form-select" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>{categoryOptions.map((c) => <option key={c}>{c}</option>)}</select></div><div className="form-group"><label className="form-label">Credit Terms (Days)</label><input type="number" min="0" className="form-input" value={form.terms} onChange={(event) => setForm({ ...form, terms: Number(event.target.value) })} /></div></div>
         <div className="form-grid-2"><div className="form-group"><label className="form-label">Phone</label><input className="form-input" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></div><div className="form-group"><label className="form-label">Email</label><input type="email" className="form-input" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></div></div>
-        <div className="form-group"><label className="form-label">GSTIN</label><input className="form-input" value={form.gstin} onChange={(event) => setForm({ ...form, gstin: event.target.value })} /></div>
+        <div className="form-group"><label className="form-label" htmlFor="supplier-gstin">GSTIN</label><input id="supplier-gstin" className="form-input" maxLength={20} value={form.gstin} onChange={(event) => setForm({ ...form, gstin: event.target.value.toUpperCase() })} /><GstinCheck gstin={form.gstin} variant="field" /></div>
         {supplierError && <p className="form-error" role="alert">{supplierError}</p>}
       </div><div className="modal-footer"><span className="text-muted text-sm" style={{ marginRight: 'auto' }}>{SAVE_SHORTCUT_HINT}</span><button type="button" className="btn btn-secondary" disabled={savingSupplier} onClick={() => setShowModal(false)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={savingSupplier}>{savingSupplier ? 'Saving…' : 'Save Supplier'}</button></div>
     </form></div></div>}
