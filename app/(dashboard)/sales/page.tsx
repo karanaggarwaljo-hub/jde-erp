@@ -71,7 +71,7 @@ import {
 } from '@/lib/sales-types';
 import { EMPTY_DISPATCH, dispatchOf, type InvoiceDispatch } from '@/lib/invoice-dispatch';
 import { supplyTax } from '@/lib/gst-supply';
-import { jobReference, readJobLink, type JobCard } from '@/lib/job-cards';
+import { jobReference, labourLineName, readJobLink, type JobCard } from '@/lib/job-cards';
 import { useRouter } from 'next/navigation';
 import { shopDay } from '@/lib/logbook';
 
@@ -730,7 +730,12 @@ export default function SalesPage() {
     return () => clearTimeout(timer);
   }, []);
   useEffect(() => {
-    if (!jobLink || jobCardsLoading || invoicesLoading || invoiceItemsLoading || productsLoading) return;
+    // Waits for the company too: until it has loaded, every table reads as empty and finished, so
+    // a job opened straight from its link (or after a refresh) was reported as not found.
+    if (!jobLink || !activeCompany || jobCardsLoading || invoicesLoading || invoiceItemsLoading || productsLoading) return;
+    // For a moment after the company loads, the job cards still read as an empty, finished list;
+    // the job is looked for again once they arrive, rather than reported missing.
+    if (jobCards.length === 0) return;
     const timer = setTimeout(() => {
       setJobLink(null);
       const job = jobCards.find((row) => row.id === jobLink.jobId);
@@ -746,6 +751,14 @@ export default function SalesPage() {
       else {
         openInvoice(job.customer);
         setDispatch({ ...EMPTY_DISPATCH, other_reference: jobReference(job) });
+      }
+      // Billing the job: its labour charge goes on the bill as its own line, once.
+      const labour = Number(job.labour ?? 0);
+      if (jobLink.purpose === 'bill' && Number.isFinite(labour) && labour > 0) {
+        const name = labourLineName(job);
+        setLines((current) => (current.some((line) => line.part === name)
+          ? current
+          : [...current, { part: name, qty: 1, price: labour, discount: 0, custom: true }]));
       }
       setActiveJob({ job, purpose: jobLink.purpose });
     }, 0);
