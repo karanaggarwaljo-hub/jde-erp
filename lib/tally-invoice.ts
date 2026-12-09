@@ -2,7 +2,9 @@
  * A sales invoice in the GST "Tax Invoice" form Indian traders and their accountants know from
  * Tally: the seller's letterhead, Bill To / Ship To beside the invoice details, goods with HSN,
  * CGST and SGST (or IGST between states), the amount in words, the grand total, the HSN-wise tax
- * summary, the declaration and the signatory. The owner chose to leave PAN and bank details off.
+ * summary, the declaration and the signatory. The owner chose to leave PAN off; the shop's bank
+ * details print at the foot when they are filled in (December 2026: "add the bank detail of our
+ * shop").
  *
  * Pure: the printed page and the saved PDF both draw this, so they can never disagree. Every
  * figure comes from what the invoice stored (lib/invoice-figures.ts); the state and state code come
@@ -31,7 +33,32 @@ export type TallyCompany = {
   iec_code?: string | null;
   /** Which part numbers the bill prints under each line (Settings): see PART_NUMBER_CHOICES. */
   bill_part_numbers?: string | null;
+  /** The shop's bank account (Settings → Companies), printed at the foot so customers can pay in. */
+  bank_name?: string | null;
+  bank_account_no?: string | null;
+  bank_ifsc?: string | null;
+  bank_branch?: string | null;
 };
+
+/** An Indian IFSC: 4 letters (the bank), a 0, then 6 letters or digits (the branch). */
+export function isIfsc(value: string | null | undefined): boolean {
+  return /^[A-Z]{4}0[A-Z0-9]{6}$/.test(String(value ?? '').trim().toUpperCase());
+}
+
+/** The bank details a bill prints, or null when no account number is filled in. */
+export function billBank(company: Pick<TallyCompany, 'name' | 'bank_name' | 'bank_account_no' | 'bank_ifsc' | 'bank_branch'>): TallyBank | null {
+  const account = String(company.bank_account_no ?? '').replace(/\s+/g, '');
+  if (!account) return null;
+  return {
+    holder: String(company.name ?? '').trim(),
+    bank: String(company.bank_name ?? '').trim(),
+    account,
+    ifsc: String(company.bank_ifsc ?? '').trim().toUpperCase(),
+    branch: String(company.bank_branch ?? '').trim(),
+  };
+}
+
+export type TallyBank = { holder: string; bank: string; account: string; ifsc: string; branch: string };
 
 /**
  * Part numbers on a bill are optional (the owner, November 2026). Many parts carry a code the ERP
@@ -129,6 +156,8 @@ export type TallyInvoice = {
   taxTotal: TaxRow;
   taxInWords: string;
   declaration: string;
+  /** The shop's bank account, printed beside the declaration; null when none is filled in. */
+  bank: TallyBank | null;
   /** What has been received and what is still owed. Worked out but no longer printed: the owner
    *  asked for it to come off the bill (November 2026), with the "computer generated" line. */
   payment: { paid: string; balance: string; writtenOff: string } | null;
@@ -407,6 +436,7 @@ export function buildTallyInvoice(source: {
     taxTotal,
     taxInWords: amountInWords(tax),
     declaration: text(company.invoice_declaration) || DEFAULT_DECLARATION,
+    bank: billBank(company),
     payment: invoice.status !== 'cancelled' && (paid > 0 || f.writtenOff > 0)
       ? { paid: indianAmount(paid), balance: indianAmount(f.balanceDue), writtenOff: f.writtenOff > 0 ? indianAmount(f.writtenOff) : '' }
       : null,
