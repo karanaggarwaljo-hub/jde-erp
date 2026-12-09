@@ -48,6 +48,7 @@ const CSS = `
 /* The deductions and tax beside the amount in words, a size up from the rest so they read at a glance. */
 .gst .g-charges td { padding:5px 8px; font-size:12.5px; }
 .gst .g-grand { display:flex; justify-content:flex-end; align-items:center; gap:24px; padding:6px 7px; background:#f0f0f0; border-bottom:1px solid #000; font-weight:700; font-size:13px; }
+.gst .g-bank-grid { display:flex; flex-wrap:wrap; column-gap:22px; row-gap:2px; }
 .gst .g-sign { display:flex; flex-direction:column; justify-content:space-between; min-height:86px; text-align:right; }
 .gst .g-void { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; }
 .gst .g-void span { transform:rotate(-28deg); font-size:84px; font-weight:800; letter-spacing:6px; color:rgba(200,0,0,.28); border:6px solid rgba(200,0,0,.28); padding:4px 24px; }
@@ -175,6 +176,22 @@ export default function TallyInvoiceSheet({ doc, copyLabel }: { doc: TallyInvoic
         </div>
 
         <div className="g-grand"><span>GRAND TOTAL</span><span>₹ {doc.total}</span></div>
+
+        {/* The shop's bank account in a box of its own (the owner: "make a separate box for it"). */}
+        {doc.bank && (
+          <div className="g-row g-bank">
+            <div className="g-col">
+              <div className="g-cap">Company&apos;s Bank Details</div>
+              <div className="g-bank-grid">
+                <span>Account Name: <b>{doc.bank.holder.toUpperCase()}</b></span>
+                {doc.bank.bank && <span>Bank Name: <b>{doc.bank.bank}</b></span>}
+                <span>A/c No.: <b>{doc.bank.account}</b></span>
+                {doc.bank.ifsc && <span>IFSC: <b>{doc.bank.ifsc}</b></span>}
+                {doc.bank.branch && <span>Branch: <b>{doc.bank.branch}</b></span>}
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="g-row" style={{ borderBottom: 0 }}>
           <div className="g-col" style={{ flex: '1.3 1 0' }}>

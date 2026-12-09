@@ -2,6 +2,17 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-10 — Your bank details on bills
+
+You asked for the shop's bank details on the bill, in a separate box.
+
+- **Settings → Companies → Edit → Bank details on bills:** bank name, account number, IFSC code and
+  branch. The IFSC is checked as you type (4 letters, a 0, then 6 letters or digits).
+- Every bill then prints a **Company's Bank Details** box of its own, under the grand total:
+  account name (your company), bank name, account number, IFSC and branch. Both copies print it,
+  and the saved PDF is redrawn with it.
+- Leave the account number blank to keep the box off the bill.
+
 ## 2026-12-09 — Margin is now profit on cost
 
 You said the margin was the wrong calculation: a part bought at ₹1,200 and sold at ₹8,500 showed

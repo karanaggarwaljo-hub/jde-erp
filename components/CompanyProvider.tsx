@@ -27,9 +27,14 @@ export type Company = {
   udyam_no?: string | null;
   website?: string | null;
   iec_code?: string | null;
+  /** The shop's bank account, printed at the foot of every bill when the account number is set. */
+  bank_name?: string | null;
+  bank_account_no?: string | null;
+  bank_ifsc?: string | null;
+  bank_branch?: string | null;
 };
 
-type NewCompanyInput = { name: string; gstin: string; state_code?: string | null; invoice_prefix: string; po_prefix: string; address: string; contact_email?: string; contact_phone?: string; invoice_declaration?: string; udyam_no?: string; website?: string; iec_code?: string; bill_part_numbers?: string; gst_status_tracking?: boolean };
+type NewCompanyInput = { name: string; gstin: string; state_code?: string | null; invoice_prefix: string; po_prefix: string; address: string; contact_email?: string; contact_phone?: string; invoice_declaration?: string; udyam_no?: string; website?: string; iec_code?: string; bank_name?: string; bank_account_no?: string; bank_ifsc?: string; bank_branch?: string; bill_part_numbers?: string; gst_status_tracking?: boolean };
 
 type CompanyContextValue = {
   companies: Company[];
