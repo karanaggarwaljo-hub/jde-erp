@@ -149,8 +149,8 @@ export function buildCustomerInsights(input: {
   // House averages, computed across named customers only — the anonymous walk-in trade is not a
   // customer and including it would drag the benchmark every real customer is judged against.
   const namedKeys = new Set(customers.map((customer) => matchKey(customer.name)));
-  let houseRevenue = 0;
   let houseProfit = 0;
+  let houseCost = 0;
   let houseGrossBeforeDiscount = 0;
   let houseDiscount = 0;
   for (const [key, customerInvoices] of byCustomerKey) {
@@ -158,13 +158,14 @@ export function buildCustomerInsights(input: {
     for (const invoice of customerInvoices) {
       const revenue = Number(invoice.total ?? 0);
       const discount = Number(invoice.discount_amount ?? 0);
-      houseRevenue += revenue;
       houseProfit += revenue - (costByInvoiceId.get(invoice.id) ?? 0);
+      houseCost += costByInvoiceId.get(invoice.id) ?? 0;
       houseDiscount += discount;
       houseGrossBeforeDiscount += revenue + discount;
     }
   }
-  const houseMarginPercent = houseRevenue > 0 ? (houseProfit / houseRevenue) * 100 : 0;
+  // Margin is profit on cost, as everywhere else (lib/margin.ts).
+  const houseMarginPercent = houseCost > 0 ? (houseProfit / houseCost) * 100 : 0;
   const houseDiscountPercent = houseGrossBeforeDiscount > 0 ? (houseDiscount / houseGrossBeforeDiscount) * 100 : 0;
 
   const rows = customers.map((customer) => {
@@ -205,7 +206,7 @@ export function buildCustomerInsights(input: {
       orderCount,
       revenue: round2(revenue),
       grossProfit: round2(grossProfit),
-      marginPercent: revenue > 0 ? round2((grossProfit / revenue) * 100) : null,
+      marginPercent: revenue > 0 && cost > 0 ? round2((grossProfit / cost) * 100) : null,
       avgOrderValue: orderCount > 0 ? round2(revenue / orderCount) : 0,
       avgDiscountPercent: grossBeforeDiscount > 0 ? round2((discount / grossBeforeDiscount) * 100) : 0,
       lastPurchaseDate,

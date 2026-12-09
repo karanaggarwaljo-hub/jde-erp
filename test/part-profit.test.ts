@@ -29,7 +29,7 @@ test('a plain sale: sales before GST, cost from the batch, profit and margin', (
   assert.equal(lines[0].cost, 600);
   const totals = profitTotals(lines);
   assert.equal(totals.profit, 400);
-  assert.equal(totals.marginPercent, 40);
+  assert.equal(totals.marginPercent, 66.67, 'profit on cost: 400 on 600');
 });
 
 test('GST-inclusive prices have the tax taken out of sales', () => {
@@ -113,7 +113,7 @@ test('a line with no recorded cost is counted in sales but never as pure profit'
   assert.equal(totals.uncostedLines, 1);
   assert.equal(totals.uncostedSales, 200);
   assert.equal(totals.profit, 400, 'only the costed line earns profit');
-  assert.equal(totals.marginPercent, 40, 'margin is on the costed sales only');
+  assert.equal(totals.marginPercent, 66.67, 'margin is on the costed lines only: 400 on 600');
 });
 
 test('grouping by part, category, brand and customer', () => {

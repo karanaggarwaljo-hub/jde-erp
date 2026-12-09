@@ -186,7 +186,8 @@ export type ProfitRow = {
   cost: number;
   /** Profit on the lines whose cost is known. */
   profit: number;
-  /** Profit as a share of the sales it was earned on. Null with no costed sales. */
+  /** Profit as a share of what those parts cost (profit ÷ cost, lib/margin.ts). Null with no
+   *  costed lines. */
   marginPercent: number | null;
   /** Lines in this row with no recorded cost — their sales are in `sales`, not in `profit`. */
   uncostedLines: number;
@@ -245,7 +246,7 @@ export function groupProfit(lines: ProfitLine[], by: ProfitGroupBy): ProfitRow[]
       sales: round2(row.sales),
       cost: round2(row.cost),
       profit: round2(profit),
-      marginPercent: costedSales > 0 ? round2((profit / costedSales) * 100) : null,
+      marginPercent: costedSales > 0 && row.cost > 0 ? round2((profit / row.cost) * 100) : null,
       uncostedSales: round2(row.uncostedSales),
       bills: billIds.size,
     };
@@ -284,7 +285,7 @@ export function profitTotals(lines: ProfitLine[]): ProfitTotals {
     sales: round2(sales),
     cost: round2(cost),
     profit: round2(profit),
-    marginPercent: costedSales > 0 ? round2((profit / costedSales) * 100) : null,
+    marginPercent: costedSales > 0 && cost > 0 ? round2((profit / cost) * 100) : null,
     uncostedLines,
     uncostedSales: round2(uncostedSales),
     lines: lines.length,

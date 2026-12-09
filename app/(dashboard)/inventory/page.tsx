@@ -255,7 +255,7 @@ export default function InventoryPage() {
     const cost = Number(formData.cost_price);
     const sale = Number(formData.sale_price);
     if (!(cost > 0) || !(sale > 0)) return null;
-    return ((sale - cost) / sale) * 100;
+    return marginPercent(sale, cost);
   })();
 
   // Everything the summary panel shows, derived from what is currently typed. Nothing here is
@@ -986,7 +986,7 @@ export default function InventoryPage() {
     ...(lowStockCount > 0 ? [{ value: String(lowStockCount), label: 'running low', tone: 'warn' as const, hint: 'At or below their own reorder level' }] : []),
     ...(outOfStockCount > 0 ? [{ value: String(outOfStockCount), label: 'out of stock', tone: 'bad' as const }] : []),
     ...(averageMargin !== null
-      ? [{ value: `${averageMargin.toFixed(1)}%`, label: 'average margin', hint: `Across ${marginParts.length} ${marginParts.length === 1 ? 'part' : 'parts'} that have both a cost and a sale price` }]
+      ? [{ value: `${averageMargin.toFixed(1)}%`, label: 'average margin', hint: `Profit on cost, across ${marginParts.length} ${marginParts.length === 1 ? 'part' : 'parts'} that have both a cost and a sale price` }]
       : []),
   ];
 
@@ -1123,7 +1123,7 @@ export default function InventoryPage() {
               <th className="text-right">Stock (Pcs)</th>
               <th className="text-right">Cost</th>
               <th className="text-right">Sale Price</th>
-              <th className="text-right">Margin</th>
+              <th className="text-right" title="Profit on cost: (sale price − cost) ÷ cost">Margin</th>
               <th>Status</th>
               <th className="text-center">Actions</th>
             </tr>

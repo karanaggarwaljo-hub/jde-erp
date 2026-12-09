@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { averageMarginPercent, marginPercent } from '../lib/margin';
 
-test('margin is worked out on the selling price, not on cost', () => {
-  assert.equal(marginPercent(1000, 800), 20, 'a shop calls this 20%, not the 25% mark-up');
-  assert.equal(marginPercent(1200, 600), 50);
+/** The owner: bought at ₹1,200 and sold at ₹8,500 showed 85.9% (profit ÷ sale price), "the wrong
+ *  calculation". The shop counts profit on what the part cost. */
+test('margin is profit on cost, the way the shop counts it', () => {
+  assert.equal(marginPercent(1000, 800), 25);
+  assert.equal(marginPercent(1200, 600), 100);
+  assert.equal(Math.round(marginPercent(8500, 1200)! * 10) / 10, 608.3);
 });
 
 test('selling at cost is a real answer of zero, not "unknown"', () => {
@@ -12,7 +15,7 @@ test('selling at cost is a real answer of zero, not "unknown"', () => {
 });
 
 test('selling below cost reports the loss rather than hiding it', () => {
-  assert.equal(marginPercent(800, 1000), -25);
+  assert.equal(marginPercent(800, 1000), -20);
 });
 
 /** The bug this module removes: the table printed 100% for any part with no cost recorded, while
@@ -35,11 +38,11 @@ const cost = (p: { sale: number; cost: number }) => p.cost;
 
 test('the average counts only the parts that have a margin', () => {
   const parts = [
-    { sale: 1000, cost: 800 },  // 20%
-    { sale: 1200, cost: 600 },  // 50%
-    { sale: 1000, cost: 0 },    // no cost recorded — must not count as 100%
+    { sale: 1000, cost: 800 },  // 25%
+    { sale: 1200, cost: 600 },  // 100%
+    { sale: 1000, cost: 0 },    // no cost recorded — must not count
   ];
-  assert.equal(averageMarginPercent(parts, sale, cost), 35, 'the mean of 20 and 50');
+  assert.equal(averageMarginPercent(parts, sale, cost), 62.5, 'the mean of 25 and 100');
 });
 
 test('a shelf where nothing has a margin reports nothing, not zero', () => {
@@ -54,5 +57,5 @@ test('an empty shelf reports nothing', () => {
 
 test('a loss-making part drags the average down rather than being skipped', () => {
   const parts = [{ sale: 1000, cost: 800 }, { sale: 800, cost: 1000 }];
-  assert.equal(averageMarginPercent(parts, sale, cost), -2.5);
+  assert.equal(averageMarginPercent(parts, sale, cost), 2.5, 'the mean of 25 and -20');
 });

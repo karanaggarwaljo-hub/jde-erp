@@ -2,6 +2,19 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-09 — Margin is now profit on cost
+
+You said the margin was the wrong calculation: a part bought at ₹1,200 and sold at ₹8,500 showed
+85.9%.
+
+- **Margin is now profit ÷ cost**, the way the shop counts it. That part shows **608.3%** (₹7,300
+  profit on ₹1,200). It used to be profit ÷ sale price.
+- **Changed everywhere margin shows:** Stock (each part and the average at the top), Change prices &
+  stock, the part's own page, the part form, Reports → Profit, and each customer's profit.
+- **"Price from cost"** (Change prices & stock → Change many prices at once) now adds that percent on
+  top of the cost: a part that cost ₹800 with 25% sells for ₹1,000. Above 100% is allowed.
+- No prices or costs were changed; only how the percentage is worked out.
+
 ## 2026-12-09 — E-way bills from the bill page
 
 You asked what to do when a bill needs an e-way bill, and asked for the ERP to make it easier.
