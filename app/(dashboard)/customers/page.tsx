@@ -398,7 +398,11 @@ export default function CustomersPage() {
                           </div>
                         </td>
                         <td>
-                          <GstinCheck gstin={customer.gstin} status={tracksGstStatus ? customer.gst_status : null} checkedOn={customer.gst_checked_on} />
+                          <GstinCheck gstin={customer.gstin} status={tracksGstStatus ? customer.gst_status : null} checkedOn={customer.gst_checked_on}
+                            onStatus={tracksGstStatus ? async (status) => {
+                              await updateCustomer(customer.id, { gst_status: status, gst_checked_on: shopDay(new Date()) });
+                              setFeedback(`${customer.name}: GST status noted as ${status}.`);
+                            } : undefined} />
                         </td>
                         <td>
                           {customer.type

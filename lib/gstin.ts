@@ -61,15 +61,33 @@ export function checkGstin(raw: unknown): GstinCheck {
   return { status: 'ok', gstin, stateCode, stateName, pan };
 }
 
-/** Copies the GSTIN (so it can be pasted on the portal, which asks for it with a captcha) and
- *  opens the GST department's taxpayer search in a new tab. Browser only. */
-export async function gstPortalSearch(gstin: string): Promise<void> {
+/** Copies the GSTIN so it can be pasted on the portal, which asks for it with a captcha. Never
+ *  waits: it runs inside the click on the Check status link, which opens the portal itself, so no
+ *  browser treats the page as an unwanted pop-up. Browser only. */
+export function copyGstin(gstin: string): void {
+  const value = cleanGstin(gstin);
   try {
-    await navigator.clipboard.writeText(cleanGstin(gstin));
+    void navigator.clipboard?.writeText(value).catch(() => copyByHand(value));
   } catch {
-    // Copying can be refused (an old browser, or no permission); the page still opens.
+    copyByHand(value);
   }
-  window.open(GST_PORTAL_SEARCH_URL, '_blank', 'noopener');
+}
+
+/** The old way of copying, for browsers without the clipboard API or without permission. */
+function copyByHand(value: string): void {
+  try {
+    const box = document.createElement('textarea');
+    box.value = value;
+    box.setAttribute('readonly', '');
+    box.style.position = 'fixed';
+    box.style.opacity = '0';
+    document.body.appendChild(box);
+    box.select();
+    document.execCommand('copy');
+    box.remove();
+  } catch {
+    // Nothing more to try: the number is on screen to type in.
+  }
 }
 
 /** What the GST portal showed for a GSTIN, noted on the customer after Check status. Blank (null)
