@@ -2,6 +2,29 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-10 — Job Cards fixed and filled out
+
+You said the job card was broken, with features missing. Fixed and added:
+
+- **More details on each job:** customer phone (filled in from the customer), hour meter reading,
+  mechanic, date promised, estimate given, labour charges, and work done.
+- **Labour goes on the bill:** when you press **Bill & take payment**, the labour charge is added
+  to the job's bill as its own line, "Labour / service charges (JOB-1004)".
+- **Overdue jobs:** a job past its promised date shows **Overdue**, and a note at the top says how
+  many there are.
+- **Print job card:** a full A4 job card with your shop's name, the machine, complaint, work done,
+  parts and labour, and signature lines for the customer, the mechanic and the shop.
+- **Repair done** asks what work was done. A ready job then has **Tell customer on WhatsApp**
+  (machine, work done, parts + labour) and **Call**.
+- **Search** by job number, customer, machine number, phone or mechanic.
+- **Estimate vs actual:** each job shows parts + labour against the estimate given.
+- **Cancel job** now works when parts are on it: the draft bill is deleted with it and the parts go
+  back in stock. Before, it told you to go and delete the bill in Sales first.
+- **Fixed:** a job whose bill was deleted (like JOB-1004) now says so plainly, and "Add parts"
+  starts a fresh bill.
+- **Fixed:** opening a job's bill straight from its link, or after refreshing the page, could say
+  "That job card was not found".
+
 ## 2026-12-10 — Reports fixed
 
 You said Reports had things that didn't make sense. Fixed:
