@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, useMemo, useState } from 'react';
+import GstinCheck from '@/components/GstinCheck';
 import { Plus, Phone, Mail, MapPin, Sparkles, Tag, Users, ChevronLeft, ChevronRight, MessageCircle, Gauge, Pencil } from 'lucide-react';
 import SummaryLine from '@/components/SummaryLine';
 import { money, wholeMoney } from '@/lib/money';
@@ -392,9 +393,7 @@ export default function CustomersPage() {
                           </div>
                         </td>
                         <td>
-                          {customer.gstin
-                            ? <span className="pn-chip">{customer.gstin}</span>
-                            : <span className="text-muted text-sm">Not provided</span>}
+                          <GstinCheck gstin={customer.gstin} />
                         </td>
                         <td>
                           {customer.type
