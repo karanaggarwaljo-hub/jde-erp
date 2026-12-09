@@ -2105,7 +2105,7 @@ export async function getProfitSource(companyId: string, period: { start: string
   const { items, returnItems, consumptions } = await salesDetailFor(companyId, invoices.map((invoice) => invoice.id));
   const [parts, batchSuppliers] = await Promise.all([
     allPages<import('../part-profit').ProfitPart>((from, to) => client.from(supaTable('products'))
-      .select('id, part_number, name, category, brand').eq('company_id', companyId).order('id', { ascending: true }).range(from, to)),
+      .select('id, part_number, name, category, brand, cost_price').eq('company_id', companyId).order('id', { ascending: true }).range(from, to)),
     batchSuppliersFor(companyId, consumptions.map((draw) => draw.layer_id ?? '')),
   ]);
   return { invoices, items, returnItems, consumptions, parts, batchSuppliers };
@@ -2115,7 +2115,7 @@ export async function getProfitSource(companyId: string, period: { start: string
 export async function getPartCostSource(companyId: string, productId: string) {
   const client = getClient();
   const { data: part, error: partError } = await client.from(supaTable('products'))
-    .select('id, part_number, name, category, brand').eq('company_id', companyId).eq('id', productId).maybeSingle();
+    .select('id, part_number, name, category, brand, cost_price').eq('company_id', companyId).eq('id', productId).maybeSingle();
   if (partError) throw partError;
   if (!part) return null;
 
