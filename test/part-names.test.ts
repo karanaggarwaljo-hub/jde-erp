@@ -35,8 +35,10 @@ test('shop words find the part under its listed name, and say how', () => {
 });
 
 test('a long name and its short form find each other', () => {
-  assert.equal(first('king pin carrier bolt'), 'kpc plate bolt');
+  assert.equal(first('king post bolt'), 'kpc plate bolt');
+  assert.equal(first('kingpost bolt'), 'kpc plate bolt');
   assert.equal(first('kpc'), 'kpc plate bolt');
+  assert.ok(!searchParts('king pin carrier', STOCK).some((match) => match.part.name === 'kpc plate bolt'), 'the king pin carrier is not the kingpost');
 });
 
 test('numbers and short words are never stretched', () => {
@@ -77,4 +79,14 @@ test('the shop\'s own spellings and full stops between words', () => {
   const rows = [part('filter set diesal'), part('GASKET.CYLINDER HEAD')];
   assert.equal(searchParts('diesel filter', rows)[0]?.part.name, 'filter set diesal');
   assert.equal(searchParts('packing cylinder', rows)[0]?.part.name, 'GASKET.CYLINDER HEAD');
+});
+
+test('the blog writer starts on whichever of rock breaker, parts and backhoe has the fewest posts', async () => {
+  const { leastCoveredMachine } = await import('../lib/blog');
+  const posts = (machine: string, n: number) => Array.from({ length: n }, () => ({ machine }));
+  assert.equal(leastCoveredMachine([...posts('backhoe', 69), ...posts('breaker', 16), ...posts('general', 18)]), 'breaker');
+  assert.equal(leastCoveredMachine([...posts('backhoe', 5), ...posts('breaker', 9), ...posts('general', 3)]), 'general');
+  assert.equal(leastCoveredMachine([...posts('backhoe', 2), ...posts('breaker', 9), ...posts('general', 9)]), 'backhoe');
+  assert.equal(leastCoveredMachine([]), 'breaker');
+  assert.equal(leastCoveredMachine([...posts('excavator', 50)]), 'breaker', 'excavator posts do not count towards the three');
 });

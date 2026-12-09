@@ -73,6 +73,11 @@ export const TOPICS: readonly Topic[] = [
   { id: 'rb-technique', machine: 'breaker', title: 'Operating a rock breaker correctly: angle, down pressure and time per spot' },
   { id: 'rb-storage', machine: 'breaker', title: 'Storing a rock breaker when it is not in use' },
   { id: 'rb-bolts', machine: 'breaker', title: 'Through bolts and side bolts on a rock breaker: why they loosen and how to check' },
+  { id: 'rb-retainer-pins', machine: 'breaker', title: 'Rock breaker retainer pins: why they crack and how to replace them' },
+  { id: 'rb-oil-heat', machine: 'breaker', title: 'Keeping hydraulic oil cool and clean when a backhoe runs a rock breaker' },
+  { id: 'rb-bracket', machine: 'breaker', title: 'Rock breaker brackets and mounting pins: checking wear and cracks' },
+  { id: 'rb-buying-chisels', machine: 'breaker', title: 'Buying rock breaker chisels: what to check before you pay' },
+  { id: 'rb-concrete', machine: 'breaker', title: 'Breaking concrete with a rock breaker: technique and chisel choice' },
   // Excavators
   { id: 'ex-daily-checks', machine: 'excavator', title: 'Daily walk-around checks for a crawler excavator' },
   { id: 'ex-track-tension', machine: 'excavator', title: 'Excavator undercarriage care: track tension, rollers and idlers' },
@@ -93,9 +98,28 @@ export const TOPICS: readonly Topic[] = [
   { id: 'gn-hydraulic-oil', machine: 'general', title: 'Hydraulic oil: keeping it clean and knowing when to change it' },
   { id: 'gn-filters', machine: 'general', title: 'Engine oil, fuel, hydraulic and air filters explained' },
   { id: 'gn-downtime', machine: 'general', title: 'Reducing machine downtime on construction sites' },
+  { id: 'gn-hoses', machine: 'general', title: 'Ordering the right hydraulic hose: size, end fittings and length' },
+  { id: 'gn-electrical', machine: 'general', title: 'Electrical spare parts for backhoes: switches, relays, coils and lights' },
+  { id: 'gn-mountings', machine: 'general', title: 'Engine and cab mountings: why they fail and when to replace them' },
+  { id: 'gn-oils', machine: 'general', title: 'Which oil goes where in a backhoe loader, and why grades matter' },
+  { id: 'gn-teeth', machine: 'general', title: 'Bucket teeth, side cutters and loader tooth kits: choosing and fitting' },
+  { id: 'gn-pumps', machine: 'general', title: 'Hydraulic and charging pumps: buying a replacement that lasts' },
 ];
 
 export const topicById = (id: string | null | undefined): Topic | undefined => TOPICS.find((topic) => topic.id === id);
+
+/** The shop sells for backhoe loaders, rock breakers and parts alike, and the owner found the blog
+ *  had become nearly all backhoe (December 2026). The writer starts on whichever of the three has
+ *  the fewest posts, so the blog stays balanced without anyone counting. A tie keeps this order. */
+const BALANCED_MACHINES: readonly Machine[] = ['breaker', 'general', 'backhoe'];
+export function leastCoveredMachine(posts: ReadonlyArray<{ machine?: string | null }>): Machine {
+  const counts = new Map<Machine, number>(BALANCED_MACHINES.map((machine) => [machine, 0]));
+  for (const post of posts) {
+    const machine = post.machine as Machine;
+    if (counts.has(machine)) counts.set(machine, (counts.get(machine) ?? 0) + 1);
+  }
+  return BALANCED_MACHINES.reduce((best, machine) => ((counts.get(machine) ?? 0) < (counts.get(best) ?? 0) ? machine : best), BALANCED_MACHINES[0]);
+}
 
 /** The topics of one machine, those not yet written first, each marked with whether it has been. */
 export function topicsFor(machine: Machine, writtenTopicIds: ReadonlySet<string>): Array<Topic & { written: boolean }> {
