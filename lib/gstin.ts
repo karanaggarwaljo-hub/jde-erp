@@ -71,3 +71,37 @@ export async function gstPortalSearch(gstin: string): Promise<void> {
   }
   window.open(GST_PORTAL_SEARCH_URL, '_blank', 'noopener');
 }
+
+/** What the GST portal showed for a GSTIN, noted on the customer after Check status. Blank (null)
+ *  means it has not been checked. */
+export type GstStatus = 'active' | 'suspended' | 'cancelled';
+
+export const GST_STATUS_OPTIONS: ReadonlyArray<{ value: GstStatus; label: string }> = [
+  { value: 'active', label: 'Active' },
+  { value: 'suspended', label: 'Suspended' },
+  { value: 'cancelled', label: 'Cancelled' },
+];
+
+export function isGstStatus(value: unknown): value is GstStatus {
+  return value === 'active' || value === 'suspended' || value === 'cancelled';
+}
+
+/** "9 Dec 2026" from 2026-12-09; blank when there is no date. */
+export function checkedOnLabel(isoDate: string | null | undefined): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(isoDate ?? ''));
+  if (!match) return '';
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${Number(match[3])} ${months[Number(match[2]) - 1]} ${match[1]}`;
+}
+
+/** The warning a bill gives before billing a customer whose GSTIN was marked suspended or
+ *  cancelled, or null when there is nothing to warn about. */
+export function gstStatusWarning(customer: { name: string; gstin?: string | null; gst_status?: string | null; gst_checked_on?: string | null } | null | undefined): string | null {
+  if (!customer || !cleanGstin(customer.gstin) || !isGstStatus(customer.gst_status) || customer.gst_status === 'active') return null;
+  const when = checkedOnLabel(customer.gst_checked_on);
+  const status = customer.gst_status === 'cancelled' ? 'cancelled' : 'suspended';
+  return `${customer.name}'s GSTIN ${cleanGstin(customer.gstin)} was marked ${status} on the GST portal${when ? ` (checked ${when})` : ''}. `
+    + (status === 'cancelled'
+      ? 'They cannot claim GST credit on this bill. Bill them without the GSTIN (edit the customer and clear it), or check it again if it has been restored.'
+      : 'They may not be able to claim GST credit. Check it again on the GST portal before billing, or ask your CA.');
+}

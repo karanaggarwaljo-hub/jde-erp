@@ -2,11 +2,13 @@
 
 import { FormEvent, useState } from 'react';
 import GstinCheck from '@/components/GstinCheck';
+import { checkGstin, checkedOnLabel, GST_STATUS_OPTIONS, isGstStatus } from '@/lib/gstin';
+import { shopDay } from '@/lib/logbook';
 import { keepEnterInsideForm, SAVE_SHORTCUT_HINT } from '@/lib/form-keys';
 
-const emptyForm = { name: '', phone: '', email: '', gstin: '', address: '', shipping_address: '', type: 'retail', credit_limit: '' };
+const emptyForm = { name: '', phone: '', email: '', gstin: '', gst_status: '', gst_checked_on: '', address: '', shipping_address: '', type: 'retail', credit_limit: '' };
 
-type Customer = { id: string; company_id: string; name: string; phone: string; email: string; gstin: string; address: string; shipping_address?: string | null; type: string; balance: number };
+type Customer = { id: string; company_id: string; name: string; phone: string; email: string; gstin: string; gst_status?: string | null; gst_checked_on?: string | null; address: string; shipping_address?: string | null; type: string; balance: number };
 
 type AddCustomerModalProps = {
   onClose: () => void;
@@ -22,6 +24,7 @@ export default function AddCustomerModal({ onClose, onSave, onCreated, customer 
   const editing = Boolean(customer);
   const [form, setForm] = useState(() => customer ? {
     name: text(customer.name), phone: text(customer.phone), email: text(customer.email), gstin: text(customer.gstin),
+    gst_status: isGstStatus(customer.gst_status) ? customer.gst_status : '', gst_checked_on: text(customer.gst_checked_on).slice(0, 10),
     address: text(customer.address), shipping_address: text(customer.shipping_address), type: text(customer.type) || 'retail',
     credit_limit: Number(customer.credit_limit) > 0 ? String(Number(customer.credit_limit)) : '',
   } : emptyForm);
@@ -37,9 +40,12 @@ export default function AddCustomerModal({ onClose, onSave, onCreated, customer 
       // An edit leaves the name alone: bills, payments and the balance find the customer by it.
       const { name, ...details } = form;
       const shippingAddress = form.shipping_address.trim() || null;
+      // Blank is "not checked"; a date only goes with a status.
+      const gstStatus = isGstStatus(form.gst_status) && form.gstin.trim() ? form.gst_status : null;
+      const gstChecked = gstStatus ? form.gst_checked_on || null : null;
       const created = await onSave(editing
-        ? { ...details, shipping_address: shippingAddress, credit_limit: creditLimit }
-        : { ...form, name, shipping_address: shippingAddress, credit_limit: creditLimit, balance: 0 });
+        ? { ...details, shipping_address: shippingAddress, credit_limit: creditLimit, gst_status: gstStatus, gst_checked_on: gstChecked }
+        : { ...form, name, shipping_address: shippingAddress, credit_limit: creditLimit, gst_status: gstStatus, gst_checked_on: gstChecked, balance: 0 });
       onCreated(created);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save this customer — please try again.');
@@ -59,7 +65,23 @@ export default function AddCustomerModal({ onClose, onSave, onCreated, customer 
           <div className="form-group"><label className="form-label">Email</label><input type="email" className="form-input" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></div>
         </div>
         <div className="form-grid-2">
-          <div className="form-group"><label className="form-label" htmlFor="customer-gstin">GSTIN</label><input id="customer-gstin" className="form-input" placeholder="GST Number" maxLength={20} value={form.gstin} onChange={(event) => setForm({ ...form, gstin: event.target.value.toUpperCase() })} /><GstinCheck gstin={form.gstin} variant="field" /></div>
+          <div className="form-group"><label className="form-label" htmlFor="customer-gstin">GSTIN</label><input id="customer-gstin" className="form-input" placeholder="GST Number" maxLength={20} value={form.gstin} onChange={(event) => {
+            const gstin = event.target.value.toUpperCase();
+            // A different number has not been checked: what was noted for the old one no longer applies.
+            const sameNumber = gstin.replace(/[\s-]/g, '') === text(customer?.gstin).toUpperCase().replace(/[\s-]/g, '');
+            setForm({ ...form, gstin, ...(sameNumber ? {} : { gst_status: '', gst_checked_on: '' }) });
+          }} /><GstinCheck gstin={form.gstin} variant="field" />
+          {checkGstin(form.gstin).status === 'ok' && (
+            <div className="flex items-center gap-2 mt-2" style={{ flexWrap: 'wrap' }}>
+              <label className="text-sm text-muted" htmlFor="customer-gst-status">GST status on the portal</label>
+              <select id="customer-gst-status" className="form-input form-select" style={{ width: 'auto' }} value={form.gst_status}
+                onChange={(event) => setForm({ ...form, gst_status: event.target.value, gst_checked_on: event.target.value ? shopDay(new Date()) : '' })}>
+                <option value="">Not checked</option>
+                {GST_STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+              {form.gst_status && form.gst_checked_on && <span className="text-sm text-muted">checked {checkedOnLabel(form.gst_checked_on)}</span>}
+            </div>
+          )}</div>
           <div className="form-group"><label className="form-label">Customer Type</label><select className="form-input form-select" value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value })}><option value="retail">Retail</option><option value="wholesale">Wholesale</option><option value="dealer">Dealer</option></select></div>
         </div>
         <div className="form-group"><label className="form-label">Credit limit (₹)</label><input type="number" min="0" step="1" className="form-input" placeholder="Leave blank for no limit" value={form.credit_limit} onChange={(event) => setForm({ ...form, credit_limit: event.target.value })} /><span className="text-muted" style={{ fontSize: 12 }}>The most this customer may owe. Billing warns you before going over it.</span></div>

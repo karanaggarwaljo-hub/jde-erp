@@ -23,6 +23,7 @@
 import { PLACE_OF_SUPPLY_OPTIONS } from '@/lib/gst-supply';
 import { INVOICE_NUMBER_MAX } from '@/lib/invoice-number';
 import GstinCheck from '@/components/GstinCheck';
+import { gstStatusWarning } from '@/lib/gstin';
 import { useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import MoneyPicker from '@/components/money/MoneyPicker';
 import type { MoneyChoice } from '@/lib/money-book';
@@ -174,6 +175,7 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
         <div className="modal-body flex flex-col gap-4">
           {notice && <div className="alert alert-warning" role="status">{notice}</div>}
           {invoiceError && <div className="alert alert-danger" role="alert">{invoiceError}</div>}
+          {gstStatusWarning(selectedCustomer) && <div className="alert alert-warning" role="alert">{gstStatusWarning(selectedCustomer)}</div>}
 
           <div className="form-grid-2">
             <div className="form-group">
@@ -186,7 +188,7 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
               {selectedCustomer ? (
                 <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
                   {selectedCustomer.gstin
-                    ? <GstinCheck gstin={selectedCustomer.gstin} />
+                    ? <GstinCheck gstin={selectedCustomer.gstin} status={selectedCustomer.gst_status} checkedOn={selectedCustomer.gst_checked_on} />
                     : <span className="text-muted text-sm">No GSTIN on file</span>}
                   {selectedCustomer.address && (
                     <span className="text-muted text-sm truncate" style={{ maxWidth: '260px' }}>{selectedCustomer.address}</span>

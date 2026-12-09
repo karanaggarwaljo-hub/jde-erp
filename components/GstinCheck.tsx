@@ -1,7 +1,7 @@
 'use client';
 
 import { BadgeCheck, ExternalLink, TriangleAlert } from 'lucide-react';
-import { checkGstin, gstPortalSearch } from '@/lib/gstin';
+import { checkGstin, checkedOnLabel, gstPortalSearch, isGstStatus } from '@/lib/gstin';
 
 /**
  * A GST number and what is known about it (lib/gstin.ts): whether it is a real GSTIN, worked out
@@ -11,7 +11,7 @@ import { checkGstin, gstPortalSearch } from '@/lib/gstin';
  * `field`: shown under a GSTIN box while it is typed, saying what is wrong in full.
  * `cell` (the default): in a list, the number with a small mark and the button.
  */
-export default function GstinCheck({ gstin, variant = 'cell' }: { gstin: string | null | undefined; variant?: 'cell' | 'field' }) {
+export default function GstinCheck({ gstin, variant = 'cell', status, checkedOn }: { gstin: string | null | undefined; variant?: 'cell' | 'field'; status?: string | null; checkedOn?: string | null }) {
   const result = checkGstin(gstin);
   if (result.status === 'empty') {
     return variant === 'cell' ? <span className="text-muted text-sm">Not provided</span> : null;
@@ -46,6 +46,12 @@ export default function GstinCheck({ gstin, variant = 'cell' }: { gstin: string 
       {result.status === 'ok'
         ? <span className="gstin-mark gstin-mark-ok" title={`A correct GSTIN, registered in ${result.stateName}. Use Check status to see if it is active.`}><BadgeCheck size={13} aria-hidden="true" /> {result.stateName}</span>
         : <span className="gstin-mark gstin-mark-wrong" title={result.problem}><TriangleAlert size={13} aria-hidden="true" /> Wrong GSTIN</span>}
+      {result.status === 'ok' && isGstStatus(status) && (
+        <span className={`badge ${status === 'active' ? 'badge-success' : status === 'suspended' ? 'badge-warning' : 'badge-danger'}`}
+          title={checkedOn ? `As shown on the GST portal, checked ${checkedOnLabel(checkedOn)}` : 'As noted from the GST portal'}>
+          {status === 'active' ? 'Active' : status === 'suspended' ? 'Suspended' : 'Cancelled'}{checkedOn ? ` · ${checkedOnLabel(checkedOn)}` : ''}
+        </span>
+      )}
       {statusButton}
     </div>
   );

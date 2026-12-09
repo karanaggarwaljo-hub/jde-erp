@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { cleanInvoiceNumber, invoiceNumberProblem } from '@/lib/invoice-number';
 import { cleanOtherNames } from '@/lib/part-names';
+import { gstStatusWarning } from '@/lib/gstin';
 import { saveSalesInvoice, deleteCustomerPayment, writeOffInvoiceBalance, receiveCustomerPayment, getInvoiceCost } from '@/lib/client-sales';
 import { realisedProfit, type InvoiceCost } from '@/lib/invoice-profit';
 import { invoiceBalanceDue, invoiceWrittenOff, wasSettledShort } from '@/lib/invoice-balance';
@@ -860,6 +861,10 @@ export default function SalesPage() {
 
     const items = invoiceItemPayload(lines);
     const status = paidAmount >= total && total > 0 ? 'paid' : paidAmount > 0 ? 'partial' : 'unpaid';
+
+    // A GSTIN marked suspended or cancelled on the GST portal: allowed, but only on purpose.
+    const gstWarning = gstStatusWarning(selectedCustomer);
+    if (gstWarning && !window.confirm(`${gstWarning}\n\nSave the bill anyway?`)) return;
 
     // Over the customer's credit limit: allowed, but only on purpose.
     if (creditCheck?.blocksQuietSave && !window.confirm(
