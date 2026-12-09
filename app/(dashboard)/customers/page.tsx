@@ -53,15 +53,9 @@ type SegmentFilter = 'any' | CustomerTier | CustomerFlag;
 
 const PAGE_SIZE = 12;
 
-// The dot on a .brand-chip only ever carries an existing token — never a literal colour.
-const TYPE_DOT: Record<string, string | undefined> = {
-  wholesale: 'var(--chart-amber)',
-  dealer: 'var(--chart-blue)',
-  retail: 'var(--ink-3)',
-};
-
-// Same rule as TYPE_DOT — existing tokens only. Diamond and Gold deliberately borrow the two
-// "good" hues already used for positive numbers elsewhere, so the ranking reads without a legend.
+// The dot on a .brand-chip only ever carries an existing token — never a literal colour. Diamond
+// and Gold deliberately borrow the two "good" hues already used for positive numbers elsewhere,
+// so the ranking reads without a legend.
 const TIER_DOT: Record<CustomerTier, string> = {
   diamond: 'var(--chart-teal)',
   gold: 'var(--chart-amber)',
@@ -341,7 +335,6 @@ export default function CustomersPage() {
                     <th>Segment</th>
                     <th>Contact</th>
                     <th>GSTIN</th>
-                    <th>Type</th>
                     <th className="text-right" style={{ textAlign: 'right' }}>Outstanding</th>
                     <th>Status</th>
                     <th>Actions</th>
@@ -351,7 +344,6 @@ export default function CustomersPage() {
                   {visible.map((customer) => {
                     const balance = balanceOf(customer);
                     const openInvoices = unpaidInvoiceCount.get(customer.name) ?? 0;
-                    const typeKey = (customer.type || '').toLowerCase();
                     const insight = insightsByCustomerId.get(customer.id);
                     const insightOpen = openInsightId === customer.id;
                     return (
@@ -404,11 +396,6 @@ export default function CustomersPage() {
                               setFeedback(`${customer.name}: GST status noted as ${status}.`);
                             } : undefined} />
                         </td>
-                        <td>
-                          {customer.type
-                            ? <span className="brand-chip" style={{ '--brand-chip-color': TYPE_DOT[typeKey] ?? 'var(--ink-3)' } as React.CSSProperties}>{customer.type.charAt(0).toUpperCase() + customer.type.slice(1)}</span>
-                            : <span className="text-muted text-sm">—</span>}
-                        </td>
                         <td className="text-right">
                           {balance > 0 ? (
                             <>
@@ -445,7 +432,7 @@ export default function CustomersPage() {
                       </tr>
                       {insightOpen && insight && (
                         <tr>
-                          <td colSpan={8} style={{ background: 'var(--surface-2)' }}>
+                          <td colSpan={7} style={{ background: 'var(--surface-2)' }}>
                             <div style={{ padding: '4px 2px 8px' }}>
                               <div className="flex items-center gap-4" style={{ flexWrap: 'wrap', marginBottom: '6px' }}>
                                 <span className="text-sm"><span className="text-muted">Sales:</span> <strong>{insight.orderCount}</strong></span>
