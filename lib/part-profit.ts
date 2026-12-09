@@ -53,7 +53,7 @@ export type ProfitItem = {
 };
 export type ProfitReturnItem = { invoice_item_id: string; qty: number | string };
 export type ProfitConsumption = { invoice_item_id: string; layer_id: string | null; qty: number | string; unit_cost: number | string };
-export type ProfitPart = { id: string; part_number?: string | null; name: string; category?: string | null; brand?: string | null };
+export type ProfitPart = { id: string; part_number?: string | null; name: string; category?: string | null; brand?: string | null; cost_price?: number | string | null };
 /** Which supplier a stock batch came from (its purchase order's supplier), by batch id. */
 export type BatchSupplier = Record<string, string>;
 
@@ -73,6 +73,8 @@ export type ProfitLine = {
   sales: number;
   /** Null when the line has no recorded cost. */
   cost: number | null;
+  /** The batch had no cost (stock loaded at ₹0), so the part's cost price today was used. */
+  estimated: boolean;
   /** Where the cost came from: supplier name → quantity drawn from that supplier's batches. */
   suppliers: Array<{ supplier: string; qty: number; cost: number }>;
 };
@@ -153,6 +155,19 @@ export function profitLines(input: {
       }
 
       const part = item.product_id ? partsById.get(item.product_id) : undefined;
+      // Drawn from batches that cost ₹0: the cost was never entered, so this is not pure profit.
+      // The part's cost price today stands in when there is one; otherwise the cost is unknown.
+      let estimated = false;
+      if (cost === 0 && draws.length > 0 && keptQty > 0) {
+        const today = num(part?.cost_price);
+        if (today > 0) {
+          cost = keptQty * today;
+          estimated = true;
+          for (const entry of bySupplier.values()) entry.cost = entry.qty * today;
+        } else {
+          cost = null;
+        }
+      }
       lines.push({
         itemId: item.id,
         invoiceId: invoice.id,
@@ -166,6 +181,7 @@ export function profitLines(input: {
         qty: keptQty,
         sales: round2(sales),
         cost: cost === null ? null : round2(cost),
+        estimated,
         suppliers: [...bySupplier.entries()].map(([supplier, entry]) => ({ supplier, qty: entry.qty, cost: round2(entry.cost) })),
       });
     }
@@ -254,6 +270,8 @@ export function groupProfit(lines: ProfitLine[], by: ProfitGroupBy): ProfitRow[]
 }
 
 export type ProfitTotals = {
+  /** Lines costed at today's cost price because their batch had none. */
+  estimatedLines: number;
   sales: number;
   cost: number;
   profit: number;
@@ -290,6 +308,7 @@ export function profitTotals(lines: ProfitLine[]): ProfitTotals {
     uncostedSales: round2(uncostedSales),
     lines: lines.length,
     bills: new Set(lines.map((line) => line.invoiceId)).size,
+    estimatedLines: lines.filter((line) => line.estimated).length,
   };
 }
 

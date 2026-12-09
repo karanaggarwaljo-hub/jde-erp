@@ -2,6 +2,27 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-10 — Reports fixed
+
+You said Reports had things that didn't make sense. Fixed:
+
+- **Profit was wrong:** every part you have sold went into stock with a cost of ₹0, so Reports
+  counted the whole sale as profit. Now a sale from ₹0 stock counts as "cost not known", and Reports
+  says which parts need a cost price, with an **Add cost prices** button. Once you add a part's
+  cost price, its past sales use it (marked as an estimate). Same on Profit by Part.
+- **Revenue vs. Costs** now compares sales before GST with costs, like for like (it compared sales
+  with GST against costs without it).
+- **GST:** input tax credit counts only purchases actually received. If purchases carried more GST
+  than sales, it shows the credit carried forward instead of ₹0.
+- **GST tab → GSTR-1 summary for your CA:** sales split into B2B (buyers with a GSTIN) and B2C, and
+  an **HSN-wise summary** (quantity, taxable value, IGST, CGST, SGST/UTGST per HSN code), worked out
+  from the bills as printed. Sales on parts with no HSN code are flagged.
+- **Sales tab:** every bill in the period (25 at a time, then Show all), each opening the bill;
+  dates written out; what is still owed; Paid / Part paid / Unpaid; and **Top customers**.
+- **Stock Value:** blank categories read "No category", sorted by value, and it says how many parts
+  in stock have no cost or sale price (they count as ₹0), with an **Add prices** button.
+  "Expected Margin" is now "Profit if all sold".
+
 ## 2026-12-10 — Your bank details on bills
 
 You asked for the shop's bank details on the bill, in a separate box.

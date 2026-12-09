@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Download, IndianRupee, Percent, Search, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
 import { parseJsonOrThrow } from '@/lib/parseJsonOrThrow';
@@ -151,8 +152,15 @@ export default function ProfitReport({ companyId, companyName, period, periodLab
             {totals.uncostedLines} of {totals.lines} bill line{totals.lines === 1 ? '' : 's'} ({rupees(totals.uncostedSales)} of sales) {totals.uncostedLines === 1 ? 'has' : 'have'} no
             recorded cost — usually a line typed by hand rather than picked from stock, or stock entered without a cost.
             {' '}{allUncosted ? 'So no profit can be worked out yet.' : 'Their sales are counted, but they are left out of profit and margin rather than counted as pure profit.'}
+            {' '}Add the parts&apos; cost prices and they are counted.
           </span>
+          <Link href="/inventory/prices" className="alert-action">Add cost prices</Link>
         </div>
+      )}
+      {totals.estimatedLines > 0 && (
+        <p className="text-muted text-sm mb-4">
+          {totals.estimatedLines} line{totals.estimatedLines === 1 ? '' : 's'} came from stock that had no cost when sold, so {totals.estimatedLines === 1 ? 'it is' : 'they are'} costed at the part&apos;s cost price today.
+        </p>
       )}
 
       <div className="card">

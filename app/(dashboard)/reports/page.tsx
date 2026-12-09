@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import type { LucideIcon } from 'lucide-react';
 import { CalendarRange, Download, Printer, TrendingUp, TrendingDown, ShoppingBag, Wallet, Receipt, IndianRupee, AlertCircle, PackageCheck, Percent } from 'lucide-react';
 import { printCurrentPage } from '@/lib/client-export';
@@ -16,7 +17,11 @@ import {
   periodFor, previousPeriod, todayIso, type Period, type PeriodPreset,
 } from '@/lib/report-period';
 import { costOfSales, grossProfit, gstPosition, outputTaxSplit, type GstPosition, type OutputTaxSplit, type PeriodConsumption, type PeriodInvoiceItem } from '@/lib/period-accounts';
-import { isCountedSale } from '@/lib/sales-types';
+import { isCountedSale, type Customer as SalesCustomer, type Invoice as SalesInvoice, type InvoiceItem as SalesInvoiceItem } from '@/lib/sales-types';
+import { invoicePrintDoc } from '@/lib/invoice-print-doc';
+import { type SalesReturnRow } from '@/lib/client-sales-returns';
+import { type TallyCompany } from '@/lib/tally-invoice';
+import { gstSummary } from '@/lib/gst-summary';
 
 type ReportType = 'pnl' | 'profit' | 'sales' | 'stock' | 'gst' | 'aging' | 'advice';
 
@@ -35,7 +40,15 @@ const REPORT_TABS: Array<{ key: ReportType; label: string }> = [
 type Invoice = { id: string; customer: string; date: string; total: number; paid: number; status: string; settlement_write_off: number; gst_amount: number | null; place_of_supply?: string | null };
 type PurchaseOrder = { id: string; supplier: string; date: string; total: number; paid: number; status: string; gst_amount: number | null };
 type Expense = { amount: number; date: string };
-type Product = { id: string; name: string; part_number: string; brand: string; category: string; current_stock: number; cost_price: number; sale_price: number };
+type Product = { id: string; name: string; part_number: string; brand: string; category: string; current_stock: number; cost_price: number; sale_price: number; hsn_code?: string | null };
+
+/** How a bill's payment reads on the Sales tab. */
+const STATUS_LABELS: Record<string, { label: string; badge: string }> = {
+  paid: { label: 'Paid', badge: 'badge-success' },
+  partial: { label: 'Part paid', badge: 'badge-warning' },
+  unpaid: { label: 'Unpaid', badge: 'badge-danger' },
+};
+const SALES_ROWS_SHOWN = 25;
 
 const BUCKET_COLORS: Record<AgeBucket, string> = { '0-30': 'var(--color-success)', '31-60': 'var(--chart-amber)', '61-90': 'var(--chart-orange)', '90+': 'var(--color-danger)' };
 const BUCKET_BG: Record<AgeBucket, string> = { '0-30': 'var(--color-success-bg)', '31-60': 'var(--amber-tint)', '61-90': 'color-mix(in srgb, var(--chart-orange) 12%, var(--surface))', '90+': 'var(--color-danger-bg)' };
@@ -87,7 +100,7 @@ function ValueBars({ rows }: { rows: Array<{ label: string; value: number; color
  *
  *  The CGST/SGST rows are the payable split in half, which only holds for supply within the state.
  *  Place of supply is not recorded anywhere in the app, so that is stated as an assumption. */
-function GstLiabilityPanel({ title, subtitle, position, split }: { title: string; subtitle: string; position: GstPosition; split: OutputTaxSplit }) {
+function GstLiabilityPanel({ title, subtitle, position, split, carriedForward = 0 }: { title: string; subtitle: string; position: GstPosition; split: OutputTaxSplit; carriedForward?: number }) {
   const { outputTax, inputTax, netPayable, anyTaxRecorded, invoiceCount, invoicesWithTax, purchaseCount, purchasesWithTax } = position;
   return (
     <div className="card">
@@ -115,13 +128,19 @@ function GstLiabilityPanel({ title, subtitle, position, split }: { title: string
             <strong>₹{outputTax.toLocaleString(undefined, { maximumFractionDigits: 0 })}</strong>
           </div>
           <div className="report-line">
-            <span className="flex flex-col"><span>Less: input tax credit</span><small className="text-muted">Recorded on {purchasesWithTax} of {purchaseCount} purchase order{purchaseCount === 1 ? '' : 's'}</small></span>
+            <span className="flex flex-col"><span>Less: input tax credit</span><small className="text-muted">Recorded on {purchasesWithTax} of {purchaseCount} received purchase{purchaseCount === 1 ? '' : 's'}</small></span>
             <strong className="text-success">- ₹{inputTax.toLocaleString(undefined, { maximumFractionDigits: 0 })}</strong>
           </div>
           <div className="report-total mt-4">
             <div><strong>Net GST payable</strong><small>Output GST less input tax credit</small></div>
             <strong>₹{netPayable.toLocaleString(undefined, { maximumFractionDigits: 0 })}</strong>
           </div>
+          {carriedForward > 0 && (
+            <div className="report-line">
+              <span className="flex flex-col"><span>Input credit left over</span><small className="text-muted">More GST was paid on purchases than charged on sales; it carries forward to the next return</small></span>
+              <strong className="text-success">₹{carriedForward.toLocaleString(undefined, { maximumFractionDigits: 0 })}</strong>
+            </div>
+          )}
           <div className="mt-4">
             <p className="text-muted text-sm">Output GST by kind, from each bill&apos;s place of supply:</p>
             <div className="report-line"><span className="text-muted">IGST (sales to other states)</span><span className="font-semibold">₹{split.igst.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span></div>
@@ -174,6 +193,9 @@ export default function ReportsPage() {
   // these two the screen can only guess at cost, which is what it used to do.
   const { rows: invoiceItems, error: invoiceItemsError } = useCompanyTable<PeriodInvoiceItem>('invoice_items');
   const { rows: consumptions, error: consumptionsError } = useCompanyTable<PeriodConsumption>('stock_consumptions');
+  // For the GST tab's B2B / B2C split and HSN summary, worked out from each bill as it prints.
+  const { rows: salesReturns } = useCompanyTable<SalesReturnRow>('sales_returns');
+  const [showAllSales, setShowAllSales] = useState(false);
 
   // Every report here is summed from those five tables. A failed read would simply produce smaller
   // totals, which is indistinguishable from a quiet month — and these are the figures most likely
@@ -203,7 +225,10 @@ export default function ReportsPage() {
   // Sales less what those sales cost, from the batches the goods actually came out of. This used
   // to be sales less everything bought in the same window, which made buying stock look like a
   // loss and selling old stock look like pure profit. See lib/period-accounts.ts.
-  const cost = costOfSales(periodInvoices, invoiceItems, consumptions);
+  // A part's cost price today, for sales drawn from stock that went in at ₹0 (lib/period-accounts.ts).
+  const costById = new Map(products.map((product) => [product.id, Number(product.cost_price) || 0]));
+  const costToday = (productId: string) => costById.get(productId) ?? 0;
+  const cost = costOfSales(periodInvoices, invoiceItems, consumptions, costToday);
   // This period's sales against this period's cost. It used to be handed every invoice ever made,
   // so any period but "All time" set all-time sales against one period's cost.
   const profit = grossProfit(periodInvoices, cost);
@@ -211,7 +236,18 @@ export default function ReportsPage() {
   const grossMargin = profit?.grossProfit ?? null;
   const netResult = grossMargin === null ? null : grossMargin - totalExpenses;
 
-  const salesRows = [...periodInvoices].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 15);
+  const allSalesRows = [...periodInvoices].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+  const salesRows = showAllSales ? allSalesRows : allSalesRows.slice(0, SALES_ROWS_SHOWN);
+  // Who bought the most in the period, with what they still owe on those bills.
+  const salesByCustomer = Array.from(periodInvoices.reduce((map, invoice) => {
+    const name = invoice.customer?.trim() || 'Walk-in Customer';
+    const entry = map.get(name) ?? { name, bills: 0, total: 0, due: 0 };
+    entry.bills += 1;
+    entry.total += Number(invoice.total || 0);
+    entry.due += invoiceBalanceDue(invoice);
+    map.set(name, entry);
+    return map;
+  }, new Map<string, { name: string; bills: number; total: number; due: number }>()).values()).sort((a, b) => b.total - a.total);
   const avgOrderValue = periodInvoices.length > 0 ? totalRevenue / periodInvoices.length : 0;
   const salesOutstandingDue = periodInvoices.reduce((t, i) => t + invoiceBalanceDue(i), 0);
 
@@ -228,7 +264,11 @@ export default function ReportsPage() {
     entry.retail += Number(p.current_stock || 0) * Number(p.sale_price || 0);
     stockByCategory.set(p.category, entry);
   }
-  const stockRows = Array.from(stockByCategory.entries());
+  const stockRows = Array.from(stockByCategory.entries()).sort((a, b) => b[1].cost - a[1].cost);
+  // Stock that went in with no cost or no sale price counts as ₹0 in those columns.
+  const inStock = products.filter((p) => Number(p.current_stock || 0) > 0);
+  const inStockNoCost = inStock.filter((p) => stockValueFor(p) <= 0).length;
+  const inStockNoPrice = inStock.filter((p) => !(Number(p.sale_price) > 0)).length;
   const totalStockUnits = products.reduce((t, p) => t + Number(p.current_stock || 0), 0);
   const totalCostValue = stockRows.reduce((t, [, row]) => t + row.cost, 0);
   const totalRetailValue = stockRows.reduce((t, [, row]) => t + row.retail, 0);
@@ -245,7 +285,17 @@ export default function ReportsPage() {
   // Only what the invoices and purchase orders themselves record. This used to divide every total
   // by 1.18 and call the difference tax collected, whichever rate the documents actually carried —
   // and on this company's records, not one of them carries any GST at all.
-  const gst = gstPosition(periodInvoices, periodPurchaseOrders);
+  // Input tax is claimed on purchases actually received, not on orders still on their way.
+  const gst = gstPosition(periodInvoices, periodPurchaseOrders.filter((po) => po.status === 'received'));
+  const creditCarriedForward = Math.max(0, Math.round((gst.inputTax - gst.outputTax) * 100) / 100);
+  // B2B / B2C and the HSN-wise summary, from each bill as it prints (lib/gst-summary.ts).
+  const gstReturn = gstSummary(periodInvoices.map((invoice) => invoicePrintDoc(invoice as unknown as SalesInvoice, {
+    items: invoiceItems as unknown as SalesInvoiceItem[],
+    customers: customers as unknown as SalesCustomer[],
+    returns: salesReturns,
+    parts: products,
+    company: activeCompany as TallyCompany | null,
+  })));
   const buyerGstins = new Map(customers.map((customer) => [customer.name, customer.gstin ?? null]));
   const gstSplit = outputTaxSplit(periodInvoices, { gstin: activeCompany?.gstin, state_code: activeCompany?.state_code }, (name) => buyerGstins.get(name));
 
@@ -289,7 +339,7 @@ export default function ReportsPage() {
   const priorExpenses = comparison
     ? filterToPeriod(expenses, (row) => row.date, comparison).reduce((t, e) => t + Number(e.amount || 0), 0)
     : null;
-  const priorCost = comparison ? costOfSales(priorInvoices, invoiceItems, consumptions) : null;
+  const priorCost = comparison ? costOfSales(priorInvoices, invoiceItems, consumptions, costToday) : null;
   const priorProfit = comparison && priorCost ? grossProfit(priorInvoices, priorCost) : null;
   const priorNetResult = priorProfit?.grossProfit !== undefined && priorProfit?.grossProfit !== null && priorExpenses !== null
     ? priorProfit.grossProfit - priorExpenses
@@ -468,6 +518,23 @@ export default function ReportsPage() {
         <span>₹{receivablesAging.totals['90+'].toLocaleString()} of this revenue was invoiced more than 90 days ago and is still unpaid.</span>
         <button type="button" className="alert-action" onClick={() => setReportType('aging')}>See unpaid bills</button>
       </div>}
+      {!cost.complete && (
+        <div className="alert alert-warning mb-4" role="status">
+          <AlertCircle size={16} />
+          <span>
+            <strong>Profit can&apos;t be worked out yet.</strong> {cost.partsWithoutCost.length || cost.linesWithoutCost} part{(cost.partsWithoutCost.length || cost.linesWithoutCost) === 1 ? '' : 's'} sold
+            in this period {(cost.partsWithoutCost.length || cost.linesWithoutCost) === 1 ? 'has' : 'have'} no cost price in the ERP, so what they cost you is not known
+            {cost.partsWithoutCost.length > 0 && <> ({cost.partsWithoutCost.slice(0, 6).join(', ')}{cost.partsWithoutCost.length > 6 ? ` and ${cost.partsWithoutCost.length - 6} more` : ''})</>}.
+            Add their cost prices and this fills in by itself.
+          </span>
+          <Link href="/inventory/prices" className="alert-action">Add cost prices</Link>
+        </div>
+      )}
+      {cost.estimatedLines > 0 && (
+        <p className="text-muted text-sm mb-4">
+          {cost.estimatedLines} line{cost.estimatedLines === 1 ? '' : 's'} sold from stock that had no cost when it was sold {cost.estimatedLines === 1 ? 'is' : 'are'} costed at the part&apos;s cost price today.
+        </p>
+      )}
       <div className="kpi-grid">
         <Kpi title="Sales (incl. GST)" value={`₹${totalRevenue.toLocaleString()}`} note={changeOn(totalRevenue, priorRevenue)} icon={TrendingUp} color="var(--color-success)" bg="var(--color-success-bg)" />
         <Kpi title="Cost of goods sold" value={cost.complete ? `₹${cost.cost.toLocaleString()}` : 'Not known'} note={cost.complete && priorCost?.complete ? changeOn(cost.cost, priorCost.cost) : null} icon={ShoppingBag} color="var(--chart-blue)" bg="var(--color-info-bg)" />
@@ -535,7 +602,7 @@ export default function ReportsPage() {
           <div className="pager">
             <span className="pager-info">{cost.complete
               ? 'Cost of goods sold is the real cost of the stock that left the shelf, batch by batch — not the amount spent on purchases in the same period.'
-              : `${cost.linesWithoutCost} line${cost.linesWithoutCost === 1 ? '' : 's'} across ${cost.invoicesAffected} invoice${cost.invoicesAffected === 1 ? '' : 's'} ${cost.linesWithoutCost === 1 ? 'has' : 'have'} no recorded cost, so profit cannot be worked out. Purchases in this period came to ₹${totalPurchaseSpend.toLocaleString()}, which is a different figure and not a substitute for it.`}</span>
+              : `${cost.linesWithoutCost} line${cost.linesWithoutCost === 1 ? '' : 's'} across ${cost.invoicesAffected} bill${cost.invoicesAffected === 1 ? '' : 's'} ${cost.linesWithoutCost === 1 ? 'has' : 'have'} no cost price, so profit cannot be worked out. (Purchases in this period came to ₹${totalPurchaseSpend.toLocaleString()}; that is what you spent on stock, not what the goods sold cost.)`}</span>
             <span className="pager-info">Percentages are of net sales, before GST.</span>
           </div>
         </div>
@@ -544,12 +611,13 @@ export default function ReportsPage() {
           <GstLiabilityPanel
             title="GST summary"
             subtitle="From the GST recorded on the invoices and purchase orders themselves"
-            position={gst} split={gstSplit}
+            position={gst} split={gstSplit} carriedForward={creditCarriedForward}
           />
           <div className="card">
             <div className="card-header"><h3 className="card-title">Revenue vs. Costs</h3></div>
             <ValueBars rows={[
-              { label: 'Sales (incl. GST)', value: totalRevenue, color: 'var(--color-success)' },
+              // Sales before GST, so they compare like for like with costs, which carry no GST.
+              { label: 'Net sales (before GST)', value: netSales, color: 'var(--color-success)' },
               ...(cost.complete ? [{ label: 'Cost of goods sold', value: cost.cost, color: 'var(--chart-blue)' }] : []),
               { label: 'Operating Expenses', value: totalExpenses, color: 'var(--chart-orange)' },
               ...(netResult === null ? [] : [{ label: 'Net Result', value: netResult, color: netResult >= 0 ? 'var(--chart-amber)' : 'var(--color-danger)' }]),
@@ -566,15 +634,52 @@ export default function ReportsPage() {
         <Kpi title="Avg Order Value" value={`₹${avgOrderValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}`} icon={IndianRupee} color="var(--chart-amber)" bg="var(--amber-tint)" />
         <Kpi title="Outstanding Due" value={`₹${salesOutstandingDue.toLocaleString()}`} icon={AlertCircle} color="var(--color-danger)" bg="var(--color-danger-bg)" />
       </div>
-      <div className="table-wrap">
-        <div className="tbl-toolbar">
-          <div className="tbl-toolbar-title"><strong>Recent invoices</strong><small>Newest first · {periodRange}</small></div>
-          <div className="tbl-tools"><span className="badge badge-info">{salesRows.length} shown</span></div>
+      <div className="dashboard-split">
+        <div className="table-wrap">
+          <div className="tbl-toolbar">
+            <div className="tbl-toolbar-title"><strong>Bills in this period</strong><small>Newest first · {periodRange}</small></div>
+            <div className="tbl-tools"><span className="badge badge-info">{periodInvoices.length} bill{periodInvoices.length === 1 ? '' : 's'}</span></div>
+          </div>
+          <table className="erp-table">
+            <thead><tr><th>Bill</th><th>Customer</th><th>Date</th><th className="text-right">Amount</th><th className="text-right">Still owed</th><th>Payment</th></tr></thead>
+            <tbody>
+              {salesRows.map((row) => {
+                const due = invoiceBalanceDue(row);
+                const status = due <= 0.005 ? STATUS_LABELS.paid : Number(row.paid || 0) > 0 ? STATUS_LABELS.partial : STATUS_LABELS.unpaid;
+                return (
+                  <tr key={row.id}>
+                    <td><Link href={`/sales/invoice/${encodeURIComponent(row.id)}`} className="pn-chip" title="Open this bill">{row.id}</Link></td>
+                    <td>{row.customer || 'Walk-in Customer'}</td>
+                    <td className="text-muted">{formatDay(row.date)}</td>
+                    <td className="text-right font-semibold">₹{Number(row.total).toLocaleString('en-IN')}</td>
+                    <td className="text-right">{due > 0.005 ? <span className="text-danger">₹{Math.round(due).toLocaleString('en-IN')}</span> : <span className="text-muted">-</span>}</td>
+                    <td><span className={`badge ${status.badge}`}>{status.label}</span></td>
+                  </tr>
+                );
+              })}
+              {salesRows.length === 0 && <tr><td colSpan={6}><div className="empty-state"><p className="empty-state-title">No bills in this period</p><p className="empty-state-desc">Choose another period above, or make a bill in Sales.</p></div></td></tr>}
+            </tbody>
+          </table>
+          {periodInvoices.length > SALES_ROWS_SHOWN && (
+            <div className="pager">
+              <span className="pager-info">Showing <strong>{salesRows.length}</strong> of <strong>{periodInvoices.length}</strong> bills</span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowAllSales(!showAllSales)}>{showAllSales ? 'Show fewer' : 'Show all'}</button>
+            </div>
+          )}
         </div>
-        <table className="erp-table"><thead><tr><th>Invoice</th><th>Customer</th><th>Date</th><th className="text-right">Amount</th><th>Status</th></tr></thead><tbody>{salesRows.map((row) => <tr key={row.id}><td><span className="pn-chip">{row.id}</span></td><td>{row.customer}</td><td className="text-muted">{row.date}</td><td className="text-right font-semibold">₹{Number(row.total).toLocaleString()}</td><td><span className={`badge ${row.status === 'paid' ? 'badge-success' : row.status === 'partial' ? 'badge-warning' : 'badge-danger'}`}>{row.status.toUpperCase()}</span></td></tr>)}
-          {salesRows.length === 0 && <tr><td colSpan={5}><div className="empty-state"><p className="empty-state-title">No invoices yet</p><p className="empty-state-desc">This company has no sales on file.</p></div></td></tr>}
-        </tbody></table>
-        {periodInvoices.length > 0 && <div className="pager"><span className="pager-info">Showing <strong>{salesRows.length}</strong> of <strong>{periodInvoices.length}</strong> invoices</span></div>}
+        <div className="card">
+          <div className="card-header"><h3 className="card-title">Top customers</h3><span className="badge badge-muted">{periodRange}</span></div>
+          <div className="ranked-list">
+            {salesByCustomer.length === 0 && <p className="text-muted text-sm">No sales in this period.</p>}
+            {salesByCustomer.slice(0, 8).map((entry, index) => (
+              <div key={entry.name} className="ranked-row">
+                <span className="rank-number">#{index + 1}</span>
+                <div className="ranked-copy"><strong>{entry.name}</strong><small>{entry.bills} bill{entry.bills === 1 ? '' : 's'}{entry.due > 0.005 ? ` · ₹${Math.round(entry.due).toLocaleString('en-IN')} still owed` : ''}</small></div>
+                <div className="ranked-value"><strong>₹{Math.round(entry.total).toLocaleString('en-IN')}</strong><small>{totalRevenue > 0 ? `${Math.round((entry.total / totalRevenue) * 100)}% of sales` : ''}</small></div>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     </>}
 
@@ -584,17 +689,17 @@ export default function ReportsPage() {
         <Kpi title="Total Stock Units" value={`${totalStockUnits}`} icon={PackageCheck} color="var(--chart-blue)" bg="var(--color-info-bg)" />
         <Kpi title="Total Cost Value" value={`₹${totalCostValue.toLocaleString()}`} icon={Wallet} color="var(--chart-amber)" bg="var(--amber-tint)" />
         <Kpi title="Total Retail Value" value={`₹${totalRetailValue.toLocaleString()}`} icon={TrendingUp} color="var(--color-success)" bg="var(--color-success-bg)" />
-        <Kpi title="Expected Margin" value={`₹${(totalRetailValue - totalCostValue).toLocaleString()}`} icon={Percent} color="var(--chart-violet)" bg="color-mix(in srgb, var(--chart-violet) 12%, var(--surface))" />
+        <Kpi title="Profit if all sold" value={`₹${(totalRetailValue - totalCostValue).toLocaleString()}`} icon={Percent} color="var(--chart-violet)" bg="color-mix(in srgb, var(--chart-violet) 12%, var(--surface))" />
       </div>
       <div className="dashboard-split">
         <div className="table-wrap">
           <div className="tbl-toolbar">
-            <div className="tbl-toolbar-title"><strong>Warehouse inventory valuation</strong><small>Stock on hand right now, valued at cost and at sale price</small></div>
+            <div className="tbl-toolbar-title"><strong>Stock value by category</strong><small>Stock on hand right now, valued at cost and at sale price</small></div>
             <div className="tbl-tools"><span className="badge badge-info">{totalStockUnits} total units</span></div>
           </div>
           <table className="erp-table">
             <thead><tr><th>Category</th><th>Items</th><th>Qty</th><th className="text-right">Cost</th><th className="text-right">Retail</th></tr></thead>
-            <tbody>{stockRows.map(([category, row]) => <tr key={category}><td>{category}</td><td>{row.count}</td><td>{row.qty}</td><td className="text-right">₹{row.cost.toLocaleString()}</td><td className="text-right">₹{row.retail.toLocaleString()}</td></tr>)}
+            <tbody>{stockRows.map(([category, row]) => <tr key={category}><td>{category || <span className="text-muted">No category</span>}</td><td>{row.count}</td><td>{row.qty}</td><td className="text-right">₹{row.cost.toLocaleString()}</td><td className="text-right">₹{row.retail.toLocaleString()}</td></tr>)}
               {stockRows.length === 0 && <tr><td colSpan={5}><div className="empty-state"><p className="empty-state-title">No inventory yet</p><p className="empty-state-desc">This company has no parts on file.</p></div></td></tr>}
             </tbody>
             {stockRows.length > 0 && <tfoot><tr>
@@ -605,13 +710,20 @@ export default function ReportsPage() {
               <td className="text-right font-semibold">₹{totalRetailValue.toLocaleString()}</td>
             </tr></tfoot>}
           </table>
-          <div className="pager"><span className="pager-info">Valuation is a snapshot of current stock — it is not tied to the reporting period above.</span></div>
+          <div className="pager">
+            <span className="pager-info">
+              A snapshot of stock today, not tied to the period above.
+              {inStockNoCost > 0 && ` ${inStockNoCost} part${inStockNoCost === 1 ? '' : 's'} in stock ${inStockNoCost === 1 ? 'has' : 'have'} no cost price, so ${inStockNoCost === 1 ? 'it counts' : 'they count'} as ₹0 at cost.`}
+              {inStockNoPrice > 0 && ` ${inStockNoPrice} part${inStockNoPrice === 1 ? '' : 's'} in stock ${inStockNoPrice === 1 ? 'has' : 'have'} no sale price, so ${inStockNoPrice === 1 ? 'it counts' : 'they count'} as ₹0 at sale price.`}
+            </span>
+            {(inStockNoCost > 0 || inStockNoPrice > 0) && <Link href="/inventory/prices" className="btn btn-ghost btn-sm">Add prices</Link>}
+          </div>
         </div>
         <div className="card">
           <div className="card-header"><h3 className="card-title">Category Value Mix</h3><span className="badge badge-info">At Cost</span></div>
           <div className="category-bars">
             {stockCategoryMix.length === 0 && <p className="text-muted text-sm">No inventory yet for this company.</p>}
-            {stockCategoryMix.map((category) => <div key={category.category}><div className="flex justify-between mb-1"><strong>{category.category}</strong><span>₹{category.amount.toLocaleString()} ({category.share}%)</span></div><div className="progress-track"><div style={{ width: `${category.share}%`, background: category.color }} /></div></div>)}
+            {stockCategoryMix.map((category) => <div key={category.category}><div className="flex justify-between mb-1"><strong>{category.category || 'No category'}</strong><span>₹{category.amount.toLocaleString()} ({category.share}%)</span></div><div className="progress-track"><div style={{ width: `${category.share}%`, background: category.color }} /></div></div>)}
           </div>
         </div>
       </div>
@@ -629,19 +741,38 @@ export default function ReportsPage() {
           <div className="card-header">
             <div>
               <h3 className="card-title">GSTR-1 Sales Summary</h3>
-              <p className="text-muted text-sm">From the GST recorded on the invoices themselves</p>
+              <p className="text-muted text-sm">For the CA: sales split B2B / B2C and by HSN code, worked out from the bills as printed</p>
             </div>
             {periodRange && <span className="badge badge-muted">{periodRange}</span>}
           </div>
-          <div className="report-line"><span>Sales invoiced</span><strong>₹{totalRevenue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</strong></div>
-          <div className="report-line"><span>Output GST charged</span><strong>{gst.anyTaxRecorded ? `₹${gst.outputTax.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : 'None recorded'}</strong></div>
-          <div className="report-line"><span>Invoices</span><strong>{gst.invoiceCount}</strong></div>
-          <div className="report-line"><span>Invoices carrying GST</span><strong>{gst.invoicesWithTax}</strong></div>
+          <div className="report-line"><span className="flex flex-col"><span>B2B: to buyers with a GSTIN</span><small className="text-muted">{gstReturn.b2b.bills} bill{gstReturn.b2b.bills === 1 ? '' : 's'}</small></span><span className="text-right"><strong>₹{gstReturn.b2b.taxable.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</strong><small className="text-muted" style={{ display: 'block' }}>GST ₹{gstReturn.b2b.tax.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</small></span></div>
+          <div className="report-line"><span className="flex flex-col"><span>B2C: everyone else</span><small className="text-muted">{gstReturn.b2c.bills} bill{gstReturn.b2c.bills === 1 ? '' : 's'}</small></span><span className="text-right"><strong>₹{gstReturn.b2c.taxable.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</strong><small className="text-muted" style={{ display: 'block' }}>GST ₹{gstReturn.b2c.tax.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</small></span></div>
+          <p className="text-muted text-sm mt-2">Values are before GST (taxable value), as the return asks.</p>
+          <h4 className="mt-4 mb-2" style={{ fontSize: 14 }}>HSN-wise summary</h4>
+          <div className="table-wrap" style={{ boxShadow: 'none' }}>
+            <table className="erp-table">
+              <thead><tr><th>HSN</th><th className="text-right">Qty</th><th className="text-right">Taxable value</th><th className="text-right">IGST</th><th className="text-right">CGST</th><th className="text-right">{gstSplit.stateTaxName}</th></tr></thead>
+              <tbody>
+                {gstReturn.hsn.map((row) => (
+                  <tr key={row.hsn}>
+                    <td>{row.hsn === 'No HSN' ? <span className="text-danger">No HSN</span> : <span className="hsn-code">{row.hsn}</span>}</td>
+                    <td className="text-right">{row.qty}</td>
+                    <td className="text-right">₹{row.taxable.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</td>
+                    <td className="text-right">{row.igst ? `₹${row.igst.toLocaleString('en-IN', { maximumFractionDigits: 2 })}` : '-'}</td>
+                    <td className="text-right">{row.cgst ? `₹${row.cgst.toLocaleString('en-IN', { maximumFractionDigits: 2 })}` : '-'}</td>
+                    <td className="text-right">{row.stateTax ? `₹${row.stateTax.toLocaleString('en-IN', { maximumFractionDigits: 2 })}` : '-'}</td>
+                  </tr>
+                ))}
+                {gstReturn.hsn.length === 0 && <tr><td colSpan={6}><p className="text-muted text-sm">No sales in this period.</p></td></tr>}
+              </tbody>
+            </table>
+          </div>
+          {gstReturn.withoutHsn > 0 && <p className="text-sm text-danger mt-2">₹{gstReturn.withoutHsn.toLocaleString('en-IN', { maximumFractionDigits: 0 })} of sales are on parts with no HSN code. Add HSN codes in Stock → Edit; the return needs one for every line.</p>}
         </div>
         <GstLiabilityPanel
           title="GSTR-3B Liability"
           subtitle="From the GST recorded on the invoices and purchase orders themselves"
-          position={gst} split={gstSplit}
+          position={gst} split={gstSplit} carriedForward={creditCarriedForward}
         />
       </div>
     </>}
