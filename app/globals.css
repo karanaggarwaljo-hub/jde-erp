@@ -2304,6 +2304,8 @@ Modal
 .gstin-check { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .gstin-check-ok { color: var(--color-success); }
 .gstin-check-wrong { color: var(--color-danger); }
+.gstin-ask { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.gstin-note { flex-basis: 100%; }
 
 /* After a part was found under a customer's word: offer to remember that word for it. */
 .part-picker-remember {

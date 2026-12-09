@@ -74,15 +74,17 @@ export default function AddCustomerModal({ onClose, onSave, onCreated, customer 
             const sameNumber = gstin.replace(/[\s-]/g, '') === text(customer?.gstin).toUpperCase().replace(/[\s-]/g, '');
             setForm({ ...form, gstin, ...(sameNumber ? {} : { gst_status: '', gst_checked_on: '' }) });
           }} /><GstinCheck gstin={form.gstin} variant="field" />
-          {tracksGstStatus && checkGstin(form.gstin).status === 'ok' && (
+          {tracksGstStatus && (
             <div className="flex items-center gap-2 mt-2" style={{ flexWrap: 'wrap' }}>
               <label className="text-sm text-muted" htmlFor="customer-gst-status">GST status on the portal</label>
               <select id="customer-gst-status" className="form-input form-select" style={{ width: 'auto' }} value={form.gst_status}
+                disabled={checkGstin(form.gstin).status !== 'ok'}
                 onChange={(event) => setForm({ ...form, gst_status: event.target.value, gst_checked_on: event.target.value ? shopDay(new Date()) : '' })}>
                 <option value="">Not checked</option>
                 {GST_STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
               {form.gst_status && form.gst_checked_on && <span className="text-sm text-muted">checked {checkedOnLabel(form.gst_checked_on)}</span>}
+              {checkGstin(form.gstin).status !== 'ok' && <span className="text-sm text-muted">Type a correct GSTIN first, then use Check status.</span>}
             </div>
           )}</div>
           <div className="form-group"><label className="form-label">Customer Type</label><select className="form-input form-select" value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value })}><option value="retail">Retail</option><option value="wholesale">Wholesale</option><option value="dealer">Dealer</option></select></div>
