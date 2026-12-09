@@ -863,7 +863,7 @@ export default function SalesPage() {
     const status = paidAmount >= total && total > 0 ? 'paid' : paidAmount > 0 ? 'partial' : 'unpaid';
 
     // A GSTIN marked suspended or cancelled on the GST portal: allowed, but only on purpose.
-    const gstWarning = gstStatusWarning(selectedCustomer);
+    const gstWarning = activeCompany?.gst_status_tracking !== false ? gstStatusWarning(selectedCustomer) : null;
     if (gstWarning && !window.confirm(`${gstWarning}\n\nSave the bill anyway?`)) return;
 
     // Over the customer's credit limit: allowed, but only on purpose.
@@ -1904,6 +1904,7 @@ Save it anyway?`,
           setShowInvoiceModal={setShowInvoiceModal} setShowAddCustomer={setShowAddCustomer}
           saveInvoice={saveInvoice} saveDraftInvoice={saveDraftInvoice}
           rememberPartName={rememberPartName}
+          tracksGstStatus={activeCompany?.gst_status_tracking !== false}
         />
       )}
 

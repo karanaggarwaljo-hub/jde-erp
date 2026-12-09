@@ -86,6 +86,8 @@ export type InvoiceFormModalProps = {
   partOptions: PartOption[];
   /** Saves a customer's word for a part, offered after the part is found under it. */
   rememberPartName?: (part: PartOption, name: string) => Promise<void>;
+  /** Settings → Companies: whether customers' GST status is tracked, and so warned about. */
+  tracksGstStatus?: boolean;
   customers: Customer[];
   placeOfSupply: string;
   halfGstPercent: number;
@@ -125,8 +127,10 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
     editingInvoice, setEditingInvoice, editingDraft, invoiceError, savingInvoice, savingDraft,
     selectedCustomer, creditSaleNeedsCustomer, partOptions, customers, placeOfSupply, halfGstPercent, supplyKind, localTax,
     placeOfSupplyCode, setPlaceOfSupplyChoice, dispatch, setDispatch, notice,
-    lastSold, setShowInvoiceModal, setShowAddCustomer, saveInvoice, saveDraftInvoice, rememberPartName,
+    lastSold, setShowInvoiceModal, setShowAddCustomer, saveInvoice, saveDraftInvoice, rememberPartName, tracksGstStatus = true,
   } = props;
+  // Settings → Companies can switch customers' GST status off; then there is nothing to warn about.
+  const gstWarning = tracksGstStatus ? gstStatusWarning(selectedCustomer) : null;
 
   const {
     grossSubtotal, itemDiscountTotal, subtotal, discountAmount,
@@ -175,7 +179,7 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
         <div className="modal-body flex flex-col gap-4">
           {notice && <div className="alert alert-warning" role="status">{notice}</div>}
           {invoiceError && <div className="alert alert-danger" role="alert">{invoiceError}</div>}
-          {gstStatusWarning(selectedCustomer) && <div className="alert alert-warning" role="alert">{gstStatusWarning(selectedCustomer)}</div>}
+          {gstWarning && <div className="alert alert-warning" role="alert">{gstWarning}</div>}
 
           <div className="form-grid-2">
             <div className="form-group">
@@ -188,7 +192,7 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
               {selectedCustomer ? (
                 <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
                   {selectedCustomer.gstin
-                    ? <GstinCheck gstin={selectedCustomer.gstin} status={selectedCustomer.gst_status} checkedOn={selectedCustomer.gst_checked_on} />
+                    ? <GstinCheck gstin={selectedCustomer.gstin} status={tracksGstStatus ? selectedCustomer.gst_status : null} checkedOn={selectedCustomer.gst_checked_on} />
                     : <span className="text-muted text-sm">No GSTIN on file</span>}
                   {selectedCustomer.address && (
                     <span className="text-muted text-sm truncate" style={{ maxWidth: '260px' }}>{selectedCustomer.address}</span>

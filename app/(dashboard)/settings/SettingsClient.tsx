@@ -29,7 +29,7 @@ type UserAccount = { email: string; company_id: string; name: string; role: stri
 // nothing about who has access, and adds no request.
 type UserFilter = 'all' | 'active' | 'invited';
 
-const emptyCompanyForm = { name: '', gstin: '', state_code: '', invoice_prefix: 'INV', po_prefix: 'PO', address: '', contact_email: '', contact_phone: '', invoice_declaration: '', udyam_no: '', website: '', iec_code: '', bill_part_numbers: 'all' };
+const emptyCompanyForm = { name: '', gstin: '', state_code: '', invoice_prefix: 'INV', po_prefix: 'PO', address: '', contact_email: '', contact_phone: '', invoice_declaration: '', udyam_no: '', website: '', iec_code: '', bill_part_numbers: 'all', gst_status_tracking: true };
 
 // Categorical dot colours for the role chip — the dot only tells roles apart, it carries no
 // status meaning, so green / amber / rose are deliberately absent here: on this screen those
@@ -132,7 +132,7 @@ export default function SettingsClient({ initialTab = 'users', driveOutcome = nu
 
   const openEditCompany = (company: Company) => {
     setEditingCompanyId(company.id);
-    setCompanyForm({ name: company.name, gstin: company.gstin, state_code: company.state_code || '', invoice_prefix: company.invoice_prefix, po_prefix: company.po_prefix, address: company.address, contact_email: company.contact_email || '', contact_phone: company.contact_phone || '', invoice_declaration: company.invoice_declaration || '', udyam_no: company.udyam_no || '', website: company.website || '', iec_code: company.iec_code || '', bill_part_numbers: company.bill_part_numbers || 'all' });
+    setCompanyForm({ name: company.name, gstin: company.gstin, state_code: company.state_code || '', invoice_prefix: company.invoice_prefix, po_prefix: company.po_prefix, address: company.address, contact_email: company.contact_email || '', contact_phone: company.contact_phone || '', invoice_declaration: company.invoice_declaration || '', udyam_no: company.udyam_no || '', website: company.website || '', iec_code: company.iec_code || '', bill_part_numbers: company.bill_part_numbers || 'all', gst_status_tracking: company.gst_status_tracking !== false });
     setCompanyError('');
     setCompanyModalOpen(true);
   };
@@ -502,6 +502,12 @@ export default function SettingsClient({ initialTab = 'users', driveOutcome = nu
           </select>
         </div>
         <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '-8px' }}>Printed in small type under each part&apos;s name. A made-up code is one the ERP gave a part added without its real number, like BKT-P127. Bills already made follow the new choice too, when they are next opened or printed.</p>
+        {/* GST status of customers is optional (lib/gstin.ts gstStatusWarning). */}
+        <label className="flex items-center gap-2 text-sm" style={{ cursor: 'pointer' }}>
+          <input id="company-gst-status-tracking" type="checkbox" checked={companyForm.gst_status_tracking} onChange={(event) => setCompanyForm({ ...companyForm, gst_status_tracking: event.target.checked })} />
+          Track customers&apos; GST status (Active, Suspended, Cancelled)
+        </label>
+        <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '-8px' }}>On: customers get a GST status box to note what the GST portal shows, and bills warn before billing a cancelled or suspended GSTIN. Off: no box, no badge and no warning. Statuses already noted are kept for when it is switched back on.</p>
       </div>
       <div className="modal-footer"><button type="button" className="btn btn-secondary" onClick={() => setCompanyModalOpen(false)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={companySubmitting}>{companySubmitting ? 'Saving…' : editingCompanyId ? 'Save Changes' : 'Add Company'}</button></div>
     </form></div></div>}

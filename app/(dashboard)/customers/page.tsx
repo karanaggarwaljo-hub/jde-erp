@@ -78,6 +78,8 @@ type CollectionQueueItem = {
 
 export default function CustomersPage() {
   const { rows: customers, loading, create, update: updateCustomer, activeCompany } = useCompanyTable<Customer>('customers');
+  // Settings → Companies can switch customers' GST status off (lib/gstin.ts).
+  const tracksGstStatus = activeCompany?.gst_status_tracking !== false;
   // Setting a customer's credit limit.
   const [limitCustomer, setLimitCustomer] = useState<Customer | null>(null);
   const [limitValue, setLimitValue] = useState('');
@@ -396,7 +398,7 @@ export default function CustomersPage() {
                           </div>
                         </td>
                         <td>
-                          <GstinCheck gstin={customer.gstin} status={customer.gst_status} checkedOn={customer.gst_checked_on} />
+                          <GstinCheck gstin={customer.gstin} status={tracksGstStatus ? customer.gst_status : null} checkedOn={customer.gst_checked_on} />
                         </td>
                         <td>
                           {customer.type

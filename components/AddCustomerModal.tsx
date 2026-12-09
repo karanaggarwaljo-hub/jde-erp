@@ -4,6 +4,7 @@ import { FormEvent, useState } from 'react';
 import GstinCheck from '@/components/GstinCheck';
 import { checkGstin, checkedOnLabel, GST_STATUS_OPTIONS, isGstStatus } from '@/lib/gstin';
 import { shopDay } from '@/lib/logbook';
+import { useCompany } from '@/components/CompanyProvider';
 import { keepEnterInsideForm, SAVE_SHORTCUT_HINT } from '@/lib/form-keys';
 
 const emptyForm = { name: '', phone: '', email: '', gstin: '', gst_status: '', gst_checked_on: '', address: '', shipping_address: '', type: 'retail', credit_limit: '' };
@@ -22,6 +23,8 @@ const text = (value: unknown) => (value == null ? '' : String(value));
 
 export default function AddCustomerModal({ onClose, onSave, onCreated, customer }: AddCustomerModalProps) {
   const editing = Boolean(customer);
+  // Settings → Companies can switch GST status off; what was noted stays saved for when it is on.
+  const tracksGstStatus = useCompany().activeCompany?.gst_status_tracking !== false;
   const [form, setForm] = useState(() => customer ? {
     name: text(customer.name), phone: text(customer.phone), email: text(customer.email), gstin: text(customer.gstin),
     gst_status: isGstStatus(customer.gst_status) ? customer.gst_status : '', gst_checked_on: text(customer.gst_checked_on).slice(0, 10),
@@ -71,7 +74,7 @@ export default function AddCustomerModal({ onClose, onSave, onCreated, customer 
             const sameNumber = gstin.replace(/[\s-]/g, '') === text(customer?.gstin).toUpperCase().replace(/[\s-]/g, '');
             setForm({ ...form, gstin, ...(sameNumber ? {} : { gst_status: '', gst_checked_on: '' }) });
           }} /><GstinCheck gstin={form.gstin} variant="field" />
-          {checkGstin(form.gstin).status === 'ok' && (
+          {tracksGstStatus && checkGstin(form.gstin).status === 'ok' && (
             <div className="flex items-center gap-2 mt-2" style={{ flexWrap: 'wrap' }}>
               <label className="text-sm text-muted" htmlFor="customer-gst-status">GST status on the portal</label>
               <select id="customer-gst-status" className="form-input form-select" style={{ width: 'auto' }} value={form.gst_status}
