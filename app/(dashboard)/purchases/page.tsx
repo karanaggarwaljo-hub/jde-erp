@@ -279,12 +279,15 @@ export default function PurchasesPage() {
     const product = products.find((each) => labelOf(each) === label);
     if (product) setImportLinks((current) => ({ ...current, [index]: product.id }));
   };
-  const importWarningCount = importReviews.reduce((count, review) => count + review.warnings.length + review.conflicts.length, 0);
-  const importNewPartCount = importReviews.filter((review) => !review.matchedProduct && !review.needsDecision).length;
-  const importUndecidedCount = importReviews.filter((review) => review.needsDecision).length;
-  const importFillCount = importReviews.reduce((count, review) => count + review.fills.length, 0);
-  const importPriceChangeCount = importReviews.filter((review) => review.costDifferencePercent !== null && Math.abs(review.costDifferencePercent) >= 5).length;
-  const importHasInvalidLine = importPreview?.lines.some((line) => !line.description.trim() || !Number.isFinite(line.quantity) || line.quantity <= 0 || !Number.isFinite(line.unit_price) || line.unit_price <= 0) ?? false;
+  // Lines unticked on the review screen are left off the purchase: nothing below counts them.
+  const includedReviews = importReviews.filter((_, index) => !importPreview?.lines[index]?.skip);
+  const importIncludedCount = importPreview ? importPreview.lines.filter((line) => !line.skip).length : 0;
+  const importWarningCount = includedReviews.reduce((count, review) => count + review.warnings.length + review.conflicts.length, 0);
+  const importNewPartCount = includedReviews.filter((review) => !review.matchedProduct && !review.needsDecision).length;
+  const importUndecidedCount = includedReviews.filter((review) => review.needsDecision).length;
+  const importFillCount = includedReviews.reduce((count, review) => count + review.fills.length, 0);
+  const importPriceChangeCount = includedReviews.filter((review) => review.costDifferencePercent !== null && Math.abs(review.costDifferencePercent) >= 5).length;
+  const importHasInvalidLine = importPreview?.lines.some((line) => !line.skip && (!line.description.trim() || !Number.isFinite(line.quantity) || line.quantity <= 0 || !Number.isFinite(line.unit_price) || line.unit_price <= 0)) ?? false;
   const returnableItems = returningOrder ? poItems.filter((item) => item.po_id === returningOrder.id) : [];
   const selectedReturnLines = returnableItems
     .map((item) => ({ item, qty: Number(returnQuantities[item.id] ?? 0) }))
@@ -722,10 +725,14 @@ export default function PurchasesPage() {
       setImportError('Fix every highlighted row before recording: each item needs a description, quantity, and unit cost greater than zero.');
       return;
     }
+    if (importIncludedCount === 0) {
+      setImportError('Tick at least one item to add.');
+      return;
+    }
     setConfirmingImport(true);
     try {
       const supplierRow = await resolveSupplier(importPreview.supplier, importPreview.supplierGstin, { phone: importPreview.supplierPhone, email: importPreview.supplierEmail });
-      const importedTotal = importPreview.lines.reduce((sum, line) => sum + line.quantity * line.unit_price, 0);
+      const importedTotal = importPreview.lines.reduce((sum, line) => sum + (line.skip ? 0 : line.quantity * line.unit_price), 0);
 
       const knownProducts = [...products];
       const items = [];
@@ -734,7 +741,7 @@ export default function PurchasesPage() {
       const enrichments: { product: MatchableProduct; fills: Record<string, string | number | string[]> }[] = [];
 
       for (const [index, line] of importPreview.lines.entries()) {
-        if (!line.description.trim()) continue;
+        if (line.skip || !line.description.trim()) continue;
 
         // Whatever the review screen concluded — an identifier match, the owner's own Link
         // decision, or nothing — is what gets recorded. Only genuinely unmatched lines create a
@@ -800,6 +807,7 @@ export default function PurchasesPage() {
       // matches it by itself. Not fatal: the purchase is already recorded.
       let remembered = 0;
       for (const [index, line] of importPreview.lines.entries()) {
+        if (line.skip) continue;
         const productId = importLinks[index];
         const key = supplierNameKey(line.description);
         if (!productId || productId === NEW_PART || !key) continue;
@@ -822,7 +830,9 @@ export default function PurchasesPage() {
       const filledText = filledLabels.length > 1 ? `${filledLabels.slice(0, -1).join(', ')} and ${filledLabels[filledLabels.length - 1]}` : filledLabels[0] ?? '';
       const contactNote = filledText ? ` Added ${filledText} to ${supplierRow.name} from the bill.` : '';
       const rememberedNote = remembered > 0 ? ` Remembered ${supplierRow.name}'s name for ${remembered} part${remembered === 1 ? '' : 's'}, so their next bill matches by itself.` : '';
-      setFeedback(`${po.id} recorded from ${importPreview.fileName} — ${items.length} item(s), ₹${importedTotal.toLocaleString()} from ${supplierRow.name}.${enrichedNote}${contactNote}${rememberedNote}${failureNote}`);
+      const leftOff = importPreview.lines.length - importIncludedCount;
+      const leftOffNote = leftOff > 0 ? ` ${leftOff} item${leftOff === 1 ? '' : 's'} on the bill left off, as you chose.` : '';
+      setFeedback(`${po.id} recorded from ${importPreview.fileName} — ${items.length} item(s), ₹${importedTotal.toLocaleString()} from ${supplierRow.name}.${leftOffNote}${enrichedNote}${contactNote}${rememberedNote}${failureNote}`);
       setImportPreview(null);
       setImportLinks({});
       setActiveTab('purchases');
@@ -932,7 +942,7 @@ export default function PurchasesPage() {
   const pagePaid = pagedOrders.reduce((sum, po) => sum + Number(po.paid || 0), 0);
 
 
-  const importedPreviewTotal = importPreview ? importPreview.lines.reduce((sum, line) => sum + line.quantity * line.unit_price, 0) : 0;
+  const importedPreviewTotal = importPreview ? importPreview.lines.reduce((sum, line) => sum + (line.skip ? 0 : line.quantity * line.unit_price), 0) : 0;
   const importPaidAmount = amountReceived(importPaymentStatus, importedPreviewTotal, importAmountPaid);
 
   return (
@@ -1143,7 +1153,7 @@ export default function PurchasesPage() {
           importedPreviewTotal={importedPreviewTotal} importReviews={importReviews}
           updateImportedLine={updateImportedLine}
           importLinks={importLinks} setImportLinks={setImportLinks} onPickPart={pickImportPart}
-          importNewPartCount={importNewPartCount} importPriceChangeCount={importPriceChangeCount}
+          importNewPartCount={importNewPartCount} importIncludedCount={importIncludedCount} importPriceChangeCount={importPriceChangeCount}
           importWarningCount={importWarningCount} importUndecidedCount={importUndecidedCount}
           importFillCount={importFillCount} importHasInvalidLine={importHasInvalidLine}
           importPaymentStatus={importPaymentStatus} setImportPaymentStatus={setImportPaymentStatus}

@@ -13,6 +13,9 @@ export type ImportedLine = {
   oem_number?: string | null;
   brand?: string | null;
   hsn_code?: string | null;
+  /** Left off this purchase on the review screen (the owner unticked it): not recorded, not
+   *  counted in the total, and not checked. */
+  skip?: boolean;
 };
 
 const DESCRIPTION_KEYS = ['description', 'item', 'item name', 'part', 'part name', 'product', 'name'];
