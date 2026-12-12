@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { parseSpreadsheetFile, fileToBase64, hashFile, SPREADSHEET_ACCEPT, isSpreadsheetFileName, SCANNABLE_TYPES, type ImportedLine } from '@/lib/client-import';
 import { cleanScannedEmail, cleanScannedPhone, contactFills } from '@/lib/supplier-contact';
+import { cleanHsnCode } from '@/lib/hsn';
 import { matchImportedLine, normalizeImportText, planFieldUpdates, rememberedNamesFor, supplierNameKey, type MatchableProduct, type RememberedNames } from '@/lib/import-matching';
 import { savePurchase, receivePurchaseStock, recordPurchasePayment } from '@/lib/client-purchases';
 import { buildLastPaidIndex, partLabeler } from '@/lib/purchase-entry';
@@ -656,7 +657,7 @@ export default function PurchasesPage() {
         if (imported.length === 0) {
           throw new Error('No rows with a recognizable description, quantity, or price column were found in this file.');
         }
-        setImportPreview({ fileName: file.name, lines: imported, supplier: guessSupplierFromText(file.name) ?? '', supplierGstin: '', supplierPhone: '', supplierEmail: '', supplierInvoiceNo: '', fileHash: null });
+        setImportPreview({ fileName: file.name, lines: imported.map((line) => ({ ...line, hsn_code: cleanHsnCode(line.hsn_code) })), supplier: guessSupplierFromText(file.name) ?? '', supplierGstin: '', supplierPhone: '', supplierEmail: '', supplierInvoiceNo: '', fileHash: null });
       } else if (isScannableFile(file)) {
         // Content-based, not filename-based, so the exact same invoice can't be scanned or
         // recorded twice even under a renamed/re-saved copy — checked server-side before this
@@ -694,7 +695,8 @@ export default function PurchasesPage() {
         });
         const data = (await parseJsonOrThrow(res, 'Failed to scan document.')) as { items?: unknown; supplier_name?: string; supplier_gstin?: string; supplier_phone?: string; supplier_email?: string; supplier_invoice_no?: string };
 
-        const items: ImportedLine[] = Array.isArray(data.items) ? data.items : [];
+        // HSN codes as digits only ("8431.49.90" → 84314990), so they are saved the way GST wants.
+        const items: ImportedLine[] = Array.isArray(data.items) ? (data.items as ImportedLine[]).map((line) => ({ ...line, hsn_code: cleanHsnCode(line.hsn_code) })) : [];
         if (items.length === 0) {
           throw new Error('No line items could be read from this document.');
         }
