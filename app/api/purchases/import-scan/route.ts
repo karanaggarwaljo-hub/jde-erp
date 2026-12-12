@@ -43,7 +43,10 @@ const SCAN_JSON_SCHEMA = {
           part_number: { ...NULLABLE_STRING, description: 'The supplier’s part/catalogue/item code for this line, as printed — often in its own column headed Part No, Item Code, Cat No, or printed alongside the description. Null if the document does not show one for this line.' },
           oem_number: { ...NULLABLE_STRING, description: 'The OEM / original-equipment number for this line, if the document prints one separately from the supplier’s own part number. Null otherwise.' },
           brand: { ...NULLABLE_STRING, description: 'The manufacturer or brand named on this specific line (e.g. Bosch, Tata, JCB). Null if the line does not name one — never infer it from the supplier’s own company name.' },
-          hsn_code: { ...NULLABLE_STRING, description: 'The HSN/SAC code printed for this line. Null if not shown.' },
+          // The owner asked for every scanned item's HSN code (December 2026). Many GST bills print
+          // it only in the HSN-wise tax summary at the foot; with one code on the whole bill, that
+          // code is every line's.
+          hsn_code: { ...NULLABLE_STRING, description: 'The HSN/SAC code for this line, digits only (e.g. 84314990). Read it from the line’s own HSN/SAC column. If the lines carry none but the bill’s HSN/SAC-wise tax summary shows exactly one HSN code for the whole bill, use that code for every line. Null if it cannot be told which code belongs to this line.' },
         },
         required: ['description', 'quantity', 'unit_price', 'part_number', 'oem_number', 'brand', 'hsn_code'],
       },
@@ -57,7 +60,7 @@ const SYSTEM_PROMPT =
   'parts trading ERP. Extract ONLY what is clearly legible and relevant: the supplier name, the supplier’s own GSTIN (not ' +
   'the buyer’s), the supplier’s own phone number and email from their letterhead or footer (not the buyer’s), the order/invoice date, the expected delivery date if stated, and the line items actually being ordered ' +
   'or billed (description, quantity, unit price). For every line item also capture the part/item code, OEM number, brand and ' +
-  'HSN code when the document actually prints them — these are what let the ERP recognise a part it already stocks even when ' +
+  'HSN code when the document actually prints them (HSN codes are also often in an HSN/SAC-wise tax summary near the totals) — these are what let the ERP recognise a part it already stocks even when ' +
   'this supplier names it differently, so read the line’s own columns carefully. Never guess one: a wrong part number is far ' +
   'worse than a null. Apart from the supplier’s name, GSTIN, phone and email, do not extract or fabricate letterhead boilerplate, terms and conditions, ' +
   'bank/payment details, signatures, stamps, or any text unrelated to the order. If a field is not clearly present or ' +

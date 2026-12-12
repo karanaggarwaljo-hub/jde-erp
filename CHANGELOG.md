@@ -2,6 +2,22 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-12 — HSN codes from scanned bills
+
+You asked for the HSN code of every scanned item.
+
+- **HSN has its own column** on the Record Purchase from File screen, next to each item. It used
+  to be a small box tucked under the item.
+- **The scan reads more HSN codes.** It reads each line's HSN/SAC column, and when the bill prints
+  HSN only in its tax summary at the bottom with a single code for the whole bill, it uses that
+  code for every line. Codes are kept as digits ("8431.49.90" becomes 84314990).
+- **Hints on each line:** a part you already have shows its own HSN ("Your part has 8708"); a
+  new item with no HSN says "Not on the bill; type it"; a code that isn't 4, 6 or 8 digits is
+  flagged.
+- When you record the purchase, **new parts are created with their HSN code**, and a part you
+  already have gets the bill's HSN only where its own is blank. An HSN you entered yourself is
+  never replaced.
+
 ## 2026-12-12 — Choose which items on a scanned bill to add
 
 You asked for a way to pick which items from a scanned bill get added and which don't.

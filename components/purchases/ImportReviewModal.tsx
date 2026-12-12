@@ -19,6 +19,7 @@ import PartPicker from '@/components/PartPicker';
 import type { ImportedLine } from '@/lib/client-import';
 import { FileText } from 'lucide-react';
 import { money } from '@/lib/money';
+import { isHsnCode } from '@/lib/hsn';
 import {
   NEW_PART,
   type ImportLineReview,
@@ -30,9 +31,8 @@ import {
 
 /** The identifiers a supplier document prints alongside each line. Shown on the review screen so
  *  what the scan read can be checked, and typed in when it read nothing. */
-const IMPORT_IDENTIFIERS: { field: 'part_number' | 'hsn_code' | 'oem_number' | 'brand'; label: string }[] = [
+const IMPORT_IDENTIFIERS: { field: 'part_number' | 'oem_number' | 'brand'; label: string }[] = [
   { field: 'part_number', label: 'Part no' },
-  { field: 'hsn_code', label: 'HSN' },
   { field: 'oem_number', label: 'OEM no' },
   { field: 'brand', label: 'Brand' },
 ];
@@ -196,11 +196,13 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
                   ref={(box) => { if (box) box.indeterminate = importIncludedCount > 0 && importIncludedCount < importPreview.lines.length; }}
                   onChange={(event) => setImportPreview({ ...importPreview, lines: importPreview.lines.map((each) => ({ ...each, skip: !event.target.checked })) })} />
               </th>
-              <th>Item</th><th className="text-right">Qty</th><th className="text-right">Unit cost (₹)</th><th className="text-right">Amount (₹)</th><th>Match in Stock / review</th></tr></thead>
+              <th>Item</th><th>HSN</th><th className="text-right">Qty</th><th className="text-right">Unit cost (₹)</th><th className="text-right">Amount (₹)</th><th>Match in Stock / review</th></tr></thead>
             <tbody>{importPreview.lines.map((line, index) => {
               const review = importReviews[index];
               const suggestion = review?.match.kind === 'suggested' ? review.match.product : null;
               const skipped = Boolean(line.skip);
+              // The HSN code the matched part already carries, shown when the bill gave none.
+              const partHsn = (review?.matchedProduct?.hsn_code ?? '').trim();
               const isInvalid = !skipped && (!line.description.trim() || line.quantity <= 0 || line.unit_price <= 0);
               return <tr key={index} data-testid={`import-line-${index}`} style={isInvalid ? { background: 'var(--color-danger-bg)' } : skipped ? { opacity: 0.5 } : undefined}>
                 <td>
@@ -212,7 +214,7 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
                   {/* These are what let the next invoice from any supplier recognise this
                       same part, whoever's name it is printed under, so they are worth
                       checking now — while the document is still in front of you. */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', marginTop: '4px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '4px', marginTop: '4px' }}>
                     {IMPORT_IDENTIFIERS.map(({ field, label }) => (
                       <input key={field} className="form-input" style={{ fontSize: '12px', padding: '4px 6px' }}
                         placeholder={label} aria-label={`${label} for item ${index + 1}`}
@@ -220,6 +222,22 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
                         onChange={(event) => updateImportedLine(index, { [field]: event.target.value })} />
                     ))}
                   </div>
+                </td>
+                <td style={{ minWidth: '104px' }}>
+                  {/* Its own column so it is seen (the owner asked for every scanned item's HSN code).
+                      A new part is created with it; a part you already have gets it when its own
+                      HSN is blank. */}
+                  <input className="form-input" style={!skipped && !line.hsn_code && !partHsn ? { borderColor: 'var(--color-warning)' } : undefined}
+                    inputMode="numeric" maxLength={8} placeholder={partHsn || 'HSN'} aria-label={`HSN for item ${index + 1}`}
+                    value={line.hsn_code ?? ''} disabled={confirmingImport}
+                    onChange={(event) => updateImportedLine(index, { hsn_code: event.target.value.replace(/\D/g, '').slice(0, 8) })} />
+                  {!skipped && (
+                    line.hsn_code
+                      ? (!isHsnCode(line.hsn_code) && <div className="text-warning" style={{ fontSize: '11px', marginTop: '2px' }}>HSN is 4, 6 or 8 digits</div>)
+                      : partHsn
+                        ? <div className="text-muted" style={{ fontSize: '11px', marginTop: '2px' }}>Your part has {partHsn}</div>
+                        : <div className="text-warning" style={{ fontSize: '11px', marginTop: '2px' }}>Not on the bill; type it</div>
+                  )}
                 </td>
                 <td style={{ minWidth: '82px' }}><input type="number" min="1" className="form-input text-right" aria-label={`Quantity for item ${index + 1}`} value={line.quantity} disabled={confirmingImport} onChange={(event) => updateImportedLine(index, { quantity: Number(event.target.value) })} /></td>
                 <td style={{ minWidth: '118px' }}><input type="number" min="0.01" step="0.01" className="form-input text-right" aria-label={`Unit cost for item ${index + 1}`} value={line.unit_price} disabled={confirmingImport} onChange={(event) => updateImportedLine(index, { unit_price: Number(event.target.value) })} /></td>
