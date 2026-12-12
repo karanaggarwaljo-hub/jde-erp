@@ -20,7 +20,7 @@ export type PaymentStatus = 'paid' | 'partial' | 'unpaid';
 /** One typed line on the manual "Record Purchase" form, before anything is matched to a part. */
 export type POLine = { description: string; quantity: number; unit_price: number };
 
-export type Supplier = { id: string; company_id: string; name: string; balance: number };
+export type Supplier = { id: string; company_id: string; name: string; balance: number; phone?: string | null; email?: string | null; gstin?: string | null };
 
 export type PurchaseOrder = { id: string; company_id: string; supplier: string; date: string; expected: string; items: number; total: number; paid: number; status: string; supplier_invoice_no?: string | null; supplier_invoice_date?: string | null };
 
@@ -53,6 +53,10 @@ export type ImportPreview = {
   lines: ImportedLine[];
   supplier: string;
   supplierGstin: string;
+  /** The supplier's phone and email as the bill prints them (lib/supplier-contact.ts), editable on
+   *  the review screen and saved to the supplier where it has none. */
+  supplierPhone: string;
+  supplierEmail: string;
   /** The supplier's own number for this bill, read off the document and editable before saving.
    *  It is what lets the same bill be recognised if it is ever re-typed or re-photographed. */
   supplierInvoiceNo: string;

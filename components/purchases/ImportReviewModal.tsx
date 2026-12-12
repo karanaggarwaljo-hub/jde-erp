@@ -131,6 +131,27 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
           </small>
         )}
       </div>
+      {/* The supplier's phone and email as the bill prints them: saved on a new supplier, and on an
+          existing one only where it has none yet (lib/supplier-contact.ts). */}
+      <div className="form-grid-2">
+        <div className="form-group">
+          <label className="form-label" htmlFor="import-supplier-phone">Supplier phone</label>
+          <input id="import-supplier-phone" className="form-input" inputMode="tel" maxLength={20} placeholder="Not on the bill"
+            value={importPreview.supplierPhone} disabled={confirmingImport}
+            onChange={(event) => setImportPreview({ ...importPreview, supplierPhone: event.target.value })} />
+        </div>
+        <div className="form-group">
+          <label className="form-label" htmlFor="import-supplier-email">Supplier email</label>
+          <input id="import-supplier-email" type="email" className="form-input" maxLength={120} placeholder="Not on the bill"
+            value={importPreview.supplierEmail} disabled={confirmingImport}
+            onChange={(event) => setImportPreview({ ...importPreview, supplierEmail: event.target.value })} />
+        </div>
+      </div>
+      {(importPreview.supplierPhone.trim() || importPreview.supplierEmail.trim()) && (
+        <p className="text-muted" style={{ fontSize: '12px', marginTop: '-8px' }}>
+          Saved to the supplier when you record this purchase, where their details are still blank. Anything you typed for them before is kept.
+        </p>
+      )}
 
       {/* The supplier's own number for this bill. Worth a field of its own rather than being
           buried: it is the only thing that can recognise this same bill arriving again, re-typed

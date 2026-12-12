@@ -22,6 +22,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { parseSpreadsheetFile, fileToBase64, hashFile, SPREADSHEET_ACCEPT, isSpreadsheetFileName, SCANNABLE_TYPES, type ImportedLine } from '@/lib/client-import';
+import { cleanScannedEmail, cleanScannedPhone, contactFills } from '@/lib/supplier-contact';
 import { matchImportedLine, normalizeImportText, planFieldUpdates, rememberedNamesFor, supplierNameKey, type MatchableProduct, type RememberedNames } from '@/lib/import-matching';
 import { savePurchase, receivePurchaseStock, recordPurchasePayment } from '@/lib/client-purchases';
 import { buildLastPaidIndex, partLabeler } from '@/lib/purchase-entry';
@@ -159,7 +160,7 @@ const PURCHASE_ENTRY_KINDS = ['purchase'] as const;
 export default function PurchasesPage() {
   const { rows: products, reload: reloadProducts, activeCompany } = useCompanyTable<Product>('products');
   const photoFor = usePartPhotos();
-  const { rows: suppliers, create: createSupplier, reload: reloadSuppliers } = useCompanyTable<Supplier>('suppliers');
+  const { rows: suppliers, create: createSupplier, update: updateSupplier, reload: reloadSuppliers } = useCompanyTable<Supplier>('suppliers');
   const { rows: purchaseOrders, loading: poLoading, reload: reloadPurchaseOrders } = useCompanyTable<PurchaseOrder>('purchase_orders');
   const { reload: reloadGrns } = useCompanyTable<Grn>('grns');
   const { rows: poItems, reload: reloadPoItems } = useCompanyTable<PoItem>('po_items');
@@ -407,10 +408,23 @@ export default function PurchasesPage() {
       : null);
   };
 
-  async function resolveSupplier(name: string, gstin?: string): Promise<Supplier> {
+  /** The supplier a purchase is for: the one already listed under that name, or a new one. A
+   *  scanned bill's phone, email and GSTIN go on a new supplier, and fill in an existing one's
+   *  blanks (lib/supplier-contact.ts); nothing already typed is replaced. */
+  async function resolveSupplier(name: string, gstin?: string, contact: { phone?: string; email?: string } = {}): Promise<Supplier & { filled?: string[] }> {
     const existing = suppliers.find((s) => s.name.toLowerCase() === name.trim().toLowerCase());
-    if (existing) return existing;
-    return createSupplier({ name: name.trim(), category: '', phone: '', email: '', gstin: gstin?.trim() ?? '', terms: 30, balance: 0 }) as Promise<Supplier>;
+    if (existing) {
+      const fills = contactFills(existing, { ...contact, gstin });
+      if (Object.keys(fills).length === 0) return existing;
+      try {
+        await updateSupplier(existing.id, fills, { reload: false });
+        return { ...existing, ...fills, filled: Object.keys(fills) };
+      } catch (error) {
+        console.error(`Could not fill in ${existing.name}'s details:`, error);
+        return existing;
+      }
+    }
+    return createSupplier({ name: name.trim(), category: '', phone: contact.phone?.trim() ?? '', email: contact.email?.trim() ?? '', gstin: gstin?.trim() ?? '', terms: 30, balance: 0 }) as Promise<Supplier>;
   }
 
   /** Matches a typed line description against an existing part; if nothing matches, auto-creates
@@ -639,7 +653,7 @@ export default function PurchasesPage() {
         if (imported.length === 0) {
           throw new Error('No rows with a recognizable description, quantity, or price column were found in this file.');
         }
-        setImportPreview({ fileName: file.name, lines: imported, supplier: guessSupplierFromText(file.name) ?? '', supplierGstin: '', supplierInvoiceNo: '', fileHash: null });
+        setImportPreview({ fileName: file.name, lines: imported, supplier: guessSupplierFromText(file.name) ?? '', supplierGstin: '', supplierPhone: '', supplierEmail: '', supplierInvoiceNo: '', fileHash: null });
       } else if (isScannableFile(file)) {
         // Content-based, not filename-based, so the exact same invoice can't be scanned or
         // recorded twice even under a renamed/re-saved copy — checked server-side before this
@@ -675,7 +689,7 @@ export default function PurchasesPage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ base64, mimeType, fileHash, fileName: file.name, companyId: activeCompany?.id }),
         });
-        const data = (await parseJsonOrThrow(res, 'Failed to scan document.')) as { items?: unknown; supplier_name?: string; supplier_gstin?: string; supplier_invoice_no?: string };
+        const data = (await parseJsonOrThrow(res, 'Failed to scan document.')) as { items?: unknown; supplier_name?: string; supplier_gstin?: string; supplier_phone?: string; supplier_email?: string; supplier_invoice_no?: string };
 
         const items: ImportedLine[] = Array.isArray(data.items) ? data.items : [];
         if (items.length === 0) {
@@ -686,6 +700,8 @@ export default function PurchasesPage() {
           lines: items,
           supplier: guessSupplierFromText(data.supplier_name) ?? '',
           supplierGstin: typeof data.supplier_gstin === 'string' ? data.supplier_gstin : '',
+          supplierPhone: cleanScannedPhone(data.supplier_phone),
+          supplierEmail: cleanScannedEmail(data.supplier_email),
           supplierInvoiceNo: typeof data.supplier_invoice_no === 'string' ? data.supplier_invoice_no.trim() : '',
           fileHash,
         });
@@ -708,7 +724,7 @@ export default function PurchasesPage() {
     }
     setConfirmingImport(true);
     try {
-      const supplierRow = await resolveSupplier(importPreview.supplier, importPreview.supplierGstin);
+      const supplierRow = await resolveSupplier(importPreview.supplier, importPreview.supplierGstin, { phone: importPreview.supplierPhone, email: importPreview.supplierEmail });
       const importedTotal = importPreview.lines.reduce((sum, line) => sum + line.quantity * line.unit_price, 0);
 
       const knownProducts = [...products];
@@ -801,8 +817,12 @@ export default function PurchasesPage() {
 
       const enrichedNote = enriched > 0 ? ` Filled in missing details on ${enriched} existing part${enriched === 1 ? '' : 's'}.` : '';
       const failureNote = enrichFailures > 0 ? ` ${enrichFailures} part${enrichFailures === 1 ? '' : 's'} could not be updated — check them in Stock.` : '';
+      const contactLabels: Record<string, string> = { phone: 'phone', email: 'email', gstin: 'GSTIN' };
+      const filledLabels = (supplierRow.filled ?? []).map((key) => contactLabels[key] ?? key);
+      const filledText = filledLabels.length > 1 ? `${filledLabels.slice(0, -1).join(', ')} and ${filledLabels[filledLabels.length - 1]}` : filledLabels[0] ?? '';
+      const contactNote = filledText ? ` Added ${filledText} to ${supplierRow.name} from the bill.` : '';
       const rememberedNote = remembered > 0 ? ` Remembered ${supplierRow.name}'s name for ${remembered} part${remembered === 1 ? '' : 's'}, so their next bill matches by itself.` : '';
-      setFeedback(`${po.id} recorded from ${importPreview.fileName} — ${items.length} item(s), ₹${importedTotal.toLocaleString()} from ${supplierRow.name}.${enrichedNote}${rememberedNote}${failureNote}`);
+      setFeedback(`${po.id} recorded from ${importPreview.fileName} — ${items.length} item(s), ₹${importedTotal.toLocaleString()} from ${supplierRow.name}.${enrichedNote}${contactNote}${rememberedNote}${failureNote}`);
       setImportPreview(null);
       setImportLinks({});
       setActiveTab('purchases');

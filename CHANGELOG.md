@@ -2,6 +2,18 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-12 — Scanned bills now read the supplier's phone and email
+
+You said scanning a bill did not pick up the supplier's number and email.
+
+- **Scan a bill** now also reads the supplier's **phone number** and **email** from the bill's
+  letterhead or footer (theirs, not yours). If several numbers are printed, the first is used.
+- They show on the review screen in **Supplier phone** and **Supplier email**, where you can correct
+  them before recording.
+- When you record the purchase they are saved to the supplier: on a new supplier straight away, and
+  on an existing one only where its phone, email or GSTIN is still blank. Anything you typed for a
+  supplier before is never replaced. The message after saving says what was added.
+
 ## 2026-12-12 — Supplier categories, editing suppliers, and linking bill items by hand
 
 You said you couldn't add a supplier's category, and that a scanned bill should let you pick the
