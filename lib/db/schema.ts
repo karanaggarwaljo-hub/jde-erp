@@ -52,6 +52,9 @@ export const TABLES: Record<string, TableSchema> = {
   // Articles for the company website (scripts/blog-posts.sql, lib/blog.ts). Website copy, like a
   // catalogue listing: an edit or a publish moves no stock and no money.
   blog_posts: { primaryKey: 'id', companyScoped: true, writable: true },
+  // What each supplier calls a part (scripts/supplier-part-names.sql, lib/import-matching.ts): kept
+  // when a bill line is linked by hand, so that supplier's next bill matches it. Moves nothing.
+  supplier_part_names: { primaryKey: 'id', companyScoped: true, writable: true },
 };
 
 /**

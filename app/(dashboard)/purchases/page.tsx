@@ -22,7 +22,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { parseSpreadsheetFile, fileToBase64, hashFile, SPREADSHEET_ACCEPT, isSpreadsheetFileName, SCANNABLE_TYPES, type ImportedLine } from '@/lib/client-import';
-import { matchImportedLine, normalizeImportText, planFieldUpdates, type MatchableProduct } from '@/lib/import-matching';
+import { matchImportedLine, normalizeImportText, planFieldUpdates, rememberedNamesFor, supplierNameKey, type MatchableProduct, type RememberedNames } from '@/lib/import-matching';
 import { savePurchase, receivePurchaseStock, recordPurchasePayment } from '@/lib/client-purchases';
 import { buildLastPaidIndex, partLabeler } from '@/lib/purchase-entry';
 import { brandKey, hasNumber } from '@/lib/part-numbers';
@@ -112,7 +112,7 @@ function cleanedGuess(text: string): string {
   return text.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').trim();
 }
 
-function reviewImportedLines(lines: ImportedLine[], products: Product[], links: Record<number, string>): ImportLineReview[] {
+function reviewImportedLines(lines: ImportedLine[], products: Product[], links: Record<number, string>, remembered?: RememberedNames): ImportLineReview[] {
   const descriptionCounts = new Map<string, number>();
   for (const line of lines) {
     const key = normalizeImportText(line.description);
@@ -120,7 +120,7 @@ function reviewImportedLines(lines: ImportedLine[], products: Product[], links: 
   }
 
   return lines.map((line, index) => {
-    const match = matchImportedLine(line, products);
+    const match = matchImportedLine(line, products, remembered);
 
     // An owner decision always wins over what the matcher guessed — including the decision to
     // keep a suggested line separate and create a new part after all.
@@ -165,6 +165,9 @@ export default function PurchasesPage() {
   const { rows: poItems, reload: reloadPoItems } = useCompanyTable<PoItem>('po_items');
   // Read-only here: what has been credited back against each purchase, for the bill worksheet.
   const { rows: supplierReturns } = useCompanyTable<{ purchase_order_id: string; total: number }>('purchase_returns');
+  // What each supplier calls a part, kept when a bill line is linked by hand (lib/import-matching.ts).
+  type SupplierPartName = { id: string; supplier: string; name_key: string; product_id: string; supplier_text?: string };
+  const { rows: supplierPartNames, create: createSupplierPartName, update: updateSupplierPartName } = useCompanyTable<SupplierPartName>('supplier_part_names');
 
   // `value` is what a line stores and what the save path matches on, so it stays exactly the
   // label it has always been. The rest is what the picker searches on and what the row shows.
@@ -268,7 +271,13 @@ export default function PurchasesPage() {
   const total = lines.reduce((sum, line) => sum + line.quantity * line.unit_price, 0);
   // Same rule as everywhere else money is taken in — see lib/invoice-totals.ts.
   const paidAmount = amountReceived(paymentStatus, total, amountPaid);
-  const importReviews = importPreview ? reviewImportedLines(importPreview.lines, products, importLinks) : [];
+  const rememberedNames = importPreview ? rememberedNamesFor(supplierPartNames, importPreview.supplier) : undefined;
+  const importReviews = importPreview ? reviewImportedLines(importPreview.lines, products, importLinks, rememberedNames) : [];
+  /** "Pick from my parts" on a bill line: links it to the part chosen in the picker. */
+  const pickImportPart = (index: number, label: string) => {
+    const product = products.find((each) => labelOf(each) === label);
+    if (product) setImportLinks((current) => ({ ...current, [index]: product.id }));
+  };
   const importWarningCount = importReviews.reduce((count, review) => count + review.warnings.length + review.conflicts.length, 0);
   const importNewPartCount = importReviews.filter((review) => !review.matchedProduct && !review.needsDecision).length;
   const importUndecidedCount = importReviews.filter((review) => review.needsDecision).length;
@@ -771,11 +780,29 @@ export default function PurchasesPage() {
         }
       }
 
+      // Lines linked by hand teach the ERP this supplier's name for the part, so their next bill
+      // matches it by itself. Not fatal: the purchase is already recorded.
+      let remembered = 0;
+      for (const [index, line] of importPreview.lines.entries()) {
+        const productId = importLinks[index];
+        const key = supplierNameKey(line.description);
+        if (!productId || productId === NEW_PART || !key) continue;
+        const existing = supplierPartNames.find((row) => normalizeImportText(row.supplier) === normalizeImportText(supplierRow.name) && row.name_key === key);
+        try {
+          if (existing && existing.product_id !== productId) await updateSupplierPartName(existing.id, { product_id: productId, supplier_text: line.description.trim().slice(0, 300) });
+          else if (!existing) await createSupplierPartName({ supplier: supplierRow.name, name_key: key, supplier_text: line.description.trim().slice(0, 300), product_id: productId });
+          if (!existing || existing.product_id !== productId) remembered += 1;
+        } catch (error) {
+          console.error(`Could not remember ${supplierRow.name}'s name "${line.description}":`, error);
+        }
+      }
+
       await Promise.all([reloadPurchaseOrders(), reloadPoItems(), reloadGrns(), reloadSuppliers(), reloadProducts()]);
 
       const enrichedNote = enriched > 0 ? ` Filled in missing details on ${enriched} existing part${enriched === 1 ? '' : 's'}.` : '';
       const failureNote = enrichFailures > 0 ? ` ${enrichFailures} part${enrichFailures === 1 ? '' : 's'} could not be updated — check them in Stock.` : '';
-      setFeedback(`${po.id} recorded from ${importPreview.fileName} — ${items.length} item(s), ₹${importedTotal.toLocaleString()} from ${supplierRow.name}.${enrichedNote}${failureNote}`);
+      const rememberedNote = remembered > 0 ? ` Remembered ${supplierRow.name}'s name for ${remembered} part${remembered === 1 ? '' : 's'}, so their next bill matches by itself.` : '';
+      setFeedback(`${po.id} recorded from ${importPreview.fileName} — ${items.length} item(s), ₹${importedTotal.toLocaleString()} from ${supplierRow.name}.${enrichedNote}${rememberedNote}${failureNote}`);
       setImportPreview(null);
       setImportLinks({});
       setActiveTab('purchases');
@@ -1095,7 +1122,7 @@ export default function PurchasesPage() {
           importPreview={importPreview} setImportPreview={setImportPreview}
           importedPreviewTotal={importedPreviewTotal} importReviews={importReviews}
           updateImportedLine={updateImportedLine}
-          importLinks={importLinks} setImportLinks={setImportLinks}
+          importLinks={importLinks} setImportLinks={setImportLinks} onPickPart={pickImportPart}
           importNewPartCount={importNewPartCount} importPriceChangeCount={importPriceChangeCount}
           importWarningCount={importWarningCount} importUndecidedCount={importUndecidedCount}
           importFillCount={importFillCount} importHasInvalidLine={importHasInvalidLine}

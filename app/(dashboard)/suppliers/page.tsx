@@ -2,7 +2,7 @@
 
 import { Fragment, FormEvent, useMemo, useState } from 'react';
 import GstinCheck from '@/components/GstinCheck';
-import { Plus, Search, Phone, Mail, Sparkles, Truck, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Plus, Search, Phone, Mail, Sparkles, Truck, ChevronLeft, ChevronRight, Pencil } from 'lucide-react';
 import SummaryLine from '@/components/SummaryLine';
 import { money, wholeMoney } from '@/lib/money';
 import { useCompanyTable } from '@/lib/useCompanyTable';
@@ -16,7 +16,10 @@ type PurchaseOrder = { id: string; supplier: string; date: string; total: number
 
 type LedgerFilter = 'all' | 'balance' | 'settled';
 
-const categoryOptions = ['Engine', 'Brakes', 'Filters', 'Clutch', 'Suspension', 'Electrical'];
+/** Suggestions only: a category is typed freely (the owner could not add his own when this was a
+ *  fixed list of six). The categories already given to suppliers are suggested too. */
+const SUGGESTED_CATEGORIES = ['JCB parts', 'Hydraulics', 'Engine', 'Transmission', 'Axle', 'Pins & bushes', 'Seals', 'Bearings', 'Filters', 'Oils & lubricants', 'Electrical', 'Brakes', 'Hardware', 'Tyres', 'Attachments', 'General'];
+const emptySupplierForm = () => ({ name: '', category: '', phone: '', email: '', gstin: '', terms: 30 });
 
 const PAGE_SIZE = 12;
 
@@ -41,7 +44,7 @@ const categoryChipColor = (category: string) => {
 const SUPPLIER_ENTRY_KINDS = ['payment'] as const;
 
 export default function SuppliersPage() {
-  const { rows: suppliers, loading, create, reload: reloadSuppliers, activeCompany } = useCompanyTable<Supplier>('suppliers');
+  const { rows: suppliers, loading, create, update, reload: reloadSuppliers, activeCompany } = useCompanyTable<Supplier>('suppliers');
   const { rows: purchaseOrders, reload: reloadPurchaseOrders } = useCompanyTable<PurchaseOrder>('purchase_orders');
   const [search, setSearch] = useState('');
   const [showModal, setShowModal] = useState(false);
@@ -52,7 +55,21 @@ export default function SuppliersPage() {
   const [supplierError, setSupplierError] = useState('');
   const [reminderSupplier, setReminderSupplier] = useState<Supplier | null>(null);
   const [feedback, setFeedback] = useState('');
-  const [form, setForm] = useState({ name: '', category: categoryOptions[0], phone: '', email: '', gstin: '', terms: 30 });
+  const [form, setForm] = useState(emptySupplierForm);
+  // The supplier being edited, or null when adding one. Its name stays as it is: purchases and
+  // payments are filed under it.
+  const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null);
+  const categoryChoices = Array.from(new Set([
+    ...suppliers.map((supplier) => (supplier.category ?? '').trim()).filter(Boolean),
+    ...SUGGESTED_CATEGORIES,
+  ])).sort((a, b) => a.localeCompare(b));
+  const openAddSupplier = () => { setEditingSupplier(null); setForm(emptySupplierForm()); setSupplierError(''); setShowModal(true); };
+  const openEditSupplier = (supplier: Supplier) => {
+    setEditingSupplier(supplier);
+    setForm({ name: supplier.name, category: supplier.category ?? '', phone: supplier.phone ?? '', email: supplier.email ?? '', gstin: supplier.gstin ?? '', terms: Number(supplier.terms) || 0 });
+    setSupplierError('');
+    setShowModal(true);
+  };
   const [filter, setFilter] = useState<LedgerFilter>('all');
   const [page, setPage] = useState(1);
 
@@ -68,10 +85,10 @@ export default function SuppliersPage() {
     const query = search.toLowerCase();
     return (
       supplier.name.toLowerCase().includes(query) ||
-      supplier.category.toLowerCase().includes(query) ||
-      supplier.phone.toLowerCase().includes(query) ||
-      supplier.email.toLowerCase().includes(query) ||
-      supplier.gstin.toLowerCase().includes(query)
+      (supplier.category ?? '').toLowerCase().includes(query) ||
+      (supplier.phone ?? '').toLowerCase().includes(query) ||
+      (supplier.email ?? '').toLowerCase().includes(query) ||
+      (supplier.gstin ?? '').toLowerCase().includes(query)
     );
   });
 
@@ -80,13 +97,27 @@ export default function SuppliersPage() {
     if (savingSupplier) return;
     setSupplierError('');
     setSavingSupplier(true);
+    const cleaned = { ...form, name: form.name.trim(), category: form.category.trim().replace(/\s+/g, ' ').slice(0, 60), phone: form.phone.trim(), email: form.email.trim(), gstin: form.gstin.trim() };
     try {
-      await create({ ...form, balance: 0 });
+      if (editingSupplier) {
+        // The name is not sent: it is what purchases and payments are filed under.
+        const { name: _name, ...details } = cleaned;
+        void _name;
+        await update(editingSupplier.id, details);
+        setFeedback(`${editingSupplier.name} updated.`);
+      } else {
+        if (suppliers.some((supplier) => supplier.name.trim().toLowerCase() === cleaned.name.toLowerCase())) {
+          setSupplierError(`${cleaned.name} is already in your suppliers. Use Edit on that supplier instead.`);
+          return;
+        }
+        await create({ ...cleaned, balance: 0 });
+        setFeedback(`${cleaned.name} added to the supplier directory.`);
+      }
       setShowModal(false);
-      setFeedback(`${form.name} added to the supplier directory.`);
-      setForm({ name: '', category: categoryOptions[0], phone: '', email: '', gstin: '', terms: 30 });
+      setEditingSupplier(null);
+      setForm(emptySupplierForm());
     } catch (error) {
-      setSupplierError(error instanceof Error ? error.message : 'Failed to add this supplier.');
+      setSupplierError(error instanceof Error ? error.message : editingSupplier ? 'Failed to save this supplier.' : 'Failed to add this supplier.');
     } finally {
       setSavingSupplier(false);
     }
@@ -179,7 +210,7 @@ export default function SuppliersPage() {
           <p className="page-subtitle">The companies you buy parts from, and what you owe each one</p>
         )}
       </div>
-      <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} /> Add a supplier</button>
+      <button className="btn btn-primary" onClick={openAddSupplier}><Plus size={16} /> Add a supplier</button>
     </div>
 
     {feedback && <div className="alert alert-success mb-4" role="status">{feedback}</div>}
@@ -294,6 +325,7 @@ export default function SuppliersPage() {
                       <td>
                         <div className="flex items-center gap-2">
                           <button className="btn btn-secondary btn-sm" disabled={!supplier.balance} onClick={() => openPayment(supplier)}>Pay</button>
+                          <button className="btn btn-ghost btn-sm" aria-label={`Edit ${supplier.name}`} title="Edit this supplier" onClick={() => openEditSupplier(supplier)}><Pencil size={14} /> Edit</button>
                           <button className="btn btn-ghost btn-sm" aria-label={`Draft payment follow-up for ${supplier.name}`} title="Draft a payment follow-up message" disabled={!supplier.balance} onClick={() => setReminderSupplier(supplier)}><Sparkles size={14} /></button>
                         </div>
                       </td>
@@ -327,13 +359,13 @@ export default function SuppliersPage() {
     </div>
 
     {showModal && <div className="modal-overlay"><div className="modal-box" role="dialog" aria-modal="true" aria-labelledby="supplier-modal-title"><form onSubmit={saveSupplier} onKeyDown={(event) => keepEnterInsideForm(event, !savingSupplier)}>
-      <div className="modal-header"><h3 id="supplier-modal-title" className="modal-title">Add Supplier Profile</h3><button type="button" className="btn btn-ghost btn-sm" aria-label="Close" onClick={() => setShowModal(false)}>✕</button></div>
-      <div className="modal-body flex flex-col gap-4"><div className="form-group"><label className="form-label">Supplier Company Name *</label><input className="form-input" required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></div>
-        <div className="form-grid-2"><div className="form-group"><label className="form-label">Category</label><select className="form-input form-select" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>{categoryOptions.map((c) => <option key={c}>{c}</option>)}</select></div><div className="form-group"><label className="form-label">Credit Terms (Days)</label><input type="number" min="0" className="form-input" value={form.terms} onChange={(event) => setForm({ ...form, terms: Number(event.target.value) })} /></div></div>
+      <div className="modal-header"><h3 id="supplier-modal-title" className="modal-title">{editingSupplier ? `Edit ${editingSupplier.name}` : 'Add Supplier Profile'}</h3><button type="button" className="btn btn-ghost btn-sm" aria-label="Close" onClick={() => setShowModal(false)}>✕</button></div>
+      <div className="modal-body flex flex-col gap-4"><div className="form-group"><label className="form-label">Supplier Company Name *</label><input className="form-input" required value={form.name} disabled={Boolean(editingSupplier)} onChange={(event) => setForm({ ...form, name: event.target.value })} />{editingSupplier && <span className="text-muted text-sm">The name stays as it is: purchases and payments are filed under it.</span>}</div>
+        <div className="form-grid-2"><div className="form-group"><label className="form-label" htmlFor="supplier-category">Category</label><input id="supplier-category" className="form-input" list="supplier-category-options" maxLength={60} placeholder="Type or choose, e.g. Hydraulics" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} /><datalist id="supplier-category-options">{categoryChoices.map((c) => <option key={c} value={c} />)}</datalist></div><div className="form-group"><label className="form-label">Credit Terms (Days)</label><input type="number" min="0" className="form-input" value={form.terms} onChange={(event) => setForm({ ...form, terms: Number(event.target.value) })} /></div></div>
         <div className="form-grid-2"><div className="form-group"><label className="form-label">Phone</label><input className="form-input" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></div><div className="form-group"><label className="form-label">Email</label><input type="email" className="form-input" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></div></div>
         <div className="form-group"><label className="form-label" htmlFor="supplier-gstin">GSTIN</label><input id="supplier-gstin" className="form-input" maxLength={20} value={form.gstin} onChange={(event) => setForm({ ...form, gstin: event.target.value.toUpperCase() })} /><GstinCheck gstin={form.gstin} variant="field" /></div>
         {supplierError && <p className="form-error" role="alert">{supplierError}</p>}
-      </div><div className="modal-footer"><span className="text-muted text-sm" style={{ marginRight: 'auto' }}>{SAVE_SHORTCUT_HINT}</span><button type="button" className="btn btn-secondary" disabled={savingSupplier} onClick={() => setShowModal(false)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={savingSupplier}>{savingSupplier ? 'Saving…' : 'Save Supplier'}</button></div>
+      </div><div className="modal-footer"><span className="text-muted text-sm" style={{ marginRight: 'auto' }}>{SAVE_SHORTCUT_HINT}</span><button type="button" className="btn btn-secondary" disabled={savingSupplier} onClick={() => setShowModal(false)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={savingSupplier}>{savingSupplier ? 'Saving…' : editingSupplier ? 'Save changes' : 'Save Supplier'}</button></div>
     </form></div></div>}
 
     {paying !== null && activeCompany && (

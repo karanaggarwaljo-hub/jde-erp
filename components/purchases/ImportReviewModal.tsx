@@ -14,7 +14,8 @@
  * what the dialog reads from the page, and it is the map for later moving that state in here.
  */
 
-import type { Dispatch, ReactNode, SetStateAction } from 'react';
+import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import PartPicker from '@/components/PartPicker';
 import type { ImportedLine } from '@/lib/client-import';
 import { FileText } from 'lucide-react';
 import { money } from '@/lib/money';
@@ -45,6 +46,9 @@ export type ImportReviewModalProps = {
   /** Line index -> the part the owner linked it to, or NEW_PART for "keep this separate". */
   importLinks: Record<number, string>;
   setImportLinks: Dispatch<SetStateAction<Record<number, string>>>;
+  /** Links a line to a part picked from Stock by hand (its picker label). The supplier's name for
+   *  it is remembered when the purchase is recorded, so their next bill matches it by itself. */
+  onPickPart: (index: number, label: string) => void;
   importNewPartCount: number;
   importPriceChangeCount: number;
   importWarningCount: number;
@@ -69,7 +73,7 @@ export type ImportReviewModalProps = {
 export default function ImportReviewModal(props: ImportReviewModalProps) {
   const {
     importPreview, setImportPreview, importedPreviewTotal, importReviews, updateImportedLine,
-    importLinks, setImportLinks,
+    importLinks, setImportLinks, onPickPart,
     importNewPartCount, importPriceChangeCount, importWarningCount, importUndecidedCount,
     importFillCount, importHasInvalidLine,
     importPaymentStatus, setImportPaymentStatus, moneySlot, importAmountPaid, setImportAmountPaid,
@@ -77,6 +81,15 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
     partOptions, supplierOptions, suppliers,
     importError, confirmingImport, confirmImportedPO,
   } = props;
+  // The line whose "Pick from my parts" search is open.
+  const [picking, setPicking] = useState<number | null>(null);
+  const pickerFor = (index: number) => picking === index ? (
+    <div style={{ marginTop: '6px' }} data-testid={`pick-part-${index}`}>
+      <PartPicker parts={partOptions} autoFocus disabled={confirmingImport}
+        onPick={(part) => { onPickPart(index, part.value); setPicking(null); }} />
+      <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 0, fontSize: '11px', marginTop: '3px' }} onClick={() => setPicking(null)}>Close search</button>
+    </div>
+  ) : null;
 
   return (
     <div className="modal-overlay"><div className="modal-box" style={{ maxWidth: '880px' }} role="dialog" aria-modal="true" aria-labelledby="import-preview-title">
@@ -219,7 +232,12 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
                           onClick={() => setImportLinks((current) => ({ ...current, [index]: NEW_PART }))}>
                           Different part
                         </button>
+                        <button type="button" className="btn btn-sm btn-ghost" disabled={confirmingImport}
+                          onClick={() => setPicking(picking === index ? null : index)}>
+                          Pick another
+                        </button>
                       </div>
+                      {pickerFor(index)}
                     </div>
                     )
                   ) : review?.matchedProduct ? (
@@ -230,14 +248,31 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
                         {review.matchedProduct.name}{review.matchedProduct.brand ? ` (${review.matchedProduct.brand})` : ''}
                         {review.match.kind === 'exact' && !importLinks[index] ? ` · ${review.match.reason}` : ''}
                       </div>
-                      {importLinks[index] && importLinks[index] !== NEW_PART && (
+                      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                        {importLinks[index] && importLinks[index] !== NEW_PART && (
+                          <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '0', fontSize: '11px' }} disabled={confirmingImport}
+                            onClick={() => setImportLinks((current) => ({ ...current, [index]: NEW_PART }))}>
+                            Undo — make it a new part
+                          </button>
+                        )}
                         <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '0', fontSize: '11px' }} disabled={confirmingImport}
-                          onClick={() => setImportLinks((current) => ({ ...current, [index]: NEW_PART }))}>
-                          Undo — make it a new part
+                          onClick={() => setPicking(picking === index ? null : index)}>
+                          Wrong part? Pick another
                         </button>
-                      )}
+                      </div>
+                      {pickerFor(index)}
                     </div>
-                  ) : <span className="badge badge-warning">New part</span>}
+                  ) : (
+                    <div>
+                      <span className="badge badge-warning">New part</span>
+                      <div className="text-muted" style={{ fontSize: '12px', marginTop: '3px' }}>Not found in Stock. If you already have it under another name, pick it:</div>
+                      <button type="button" className="btn btn-sm btn-secondary" style={{ marginTop: '5px' }} disabled={confirmingImport}
+                        onClick={() => setPicking(picking === index ? null : index)}>
+                        Pick from my parts
+                      </button>
+                      {pickerFor(index)}
+                    </div>
+                  )}
                   {review && review.fills.length > 0 && (
                     <div className="text-success" style={{ fontSize: '12px', marginTop: '4px' }}>
                       Will fill in from this invoice: {review.fills.join(', ')}
@@ -293,6 +328,7 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
 
       <p className="text-muted" style={{ fontSize: '12px' }}>
         Anything here that isn&apos;t already in Stock is added as a new part when you record this purchase.
+        A line you link to one of your parts by hand teaches the ERP this supplier&apos;s name for it, so their next bill matches it by itself.
         {importFillCount > 0 && ' Blank details on parts you already stock will be filled in from this invoice; anything you entered yourself is left alone.'}
       </p>
     </div>

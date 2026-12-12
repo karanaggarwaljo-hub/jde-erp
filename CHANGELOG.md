@@ -2,6 +2,25 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-12 — Supplier categories, editing suppliers, and linking bill items by hand
+
+You said you couldn't add a supplier's category, and that a scanned bill should let you pick the
+right part when the supplier calls it something else.
+
+- **Supplier category:** type any category you like (e.g. "Hydraulic hoses"). Suggestions show the
+  categories you've already used plus common ones (JCB parts, Hydraulics, Seals, Bearings…). It was
+  a fixed list of six car-part names before.
+- **Edit a supplier:** each supplier now has an **Edit** button for category, phone, email, GSTIN
+  and credit terms. The name stays as it is, because purchases and payments are filed under it.
+  Adding a supplier whose name already exists now says so instead of making a second one.
+- **Scan a bill → "Pick from my parts":** a line that matches nothing in Stock now has a **Pick
+  from my parts** button. Search your parts the same way as on a bill and choose the right one.
+  A matched line has **Wrong part? Pick another**, and "Same part?" has **Pick another** too.
+- **The ERP remembers it:** when you record the purchase, it keeps what *that supplier* calls the
+  part. Their next bill matches that line by itself ("you linked this supplier's name for it
+  before"). It is per supplier, so one supplier's wording never changes how another's bill reads.
+  A part number printed on the bill still counts first.
+
 ## 2026-12-10 — Job Cards fixed and filled out
 
 You said the job card was broken, with features missing. Fixed and added:
