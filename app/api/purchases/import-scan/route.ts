@@ -20,6 +20,9 @@ const SCAN_JSON_SCHEMA = {
   properties: {
     supplier_name: { ...NULLABLE_STRING, description: 'The supplier/vendor company name as printed on the document. Null if not legible.' },
     supplier_gstin: { ...NULLABLE_STRING, description: 'The supplier/vendor’s own GSTIN (15-character GST registration number, e.g. 04AAUPG7442A1ZT) as printed on the document — not the buyer’s GSTIN. Null if not present or not legible.' },
+    // The owner asked for these (December 2026): they fill in the supplier's details.
+    supplier_phone: { ...NULLABLE_STRING, description: 'The supplier/vendor’s own phone or mobile number as printed in their letterhead or footer (Ph, Mob, Tel, Contact). The first one if several are printed. Not the buyer’s number. Null if none is printed.' },
+    supplier_email: { ...NULLABLE_STRING, description: 'The supplier/vendor’s own email address as printed on the document. Not the buyer’s. Null if none is printed.' },
     po_date: { ...NULLABLE_STRING, description: 'Invoice or order date in YYYY-MM-DD format. Null if not present.' },
     // The supplier's own number for this bill. Without it, the same bill re-typed or photographed
     // again is unrecognisable as a duplicate — the file hash only catches the identical file.
@@ -46,17 +49,17 @@ const SCAN_JSON_SCHEMA = {
       },
     },
   },
-  required: ['supplier_name', 'supplier_gstin', 'supplier_invoice_no', 'po_date', 'expected_delivery', 'items'],
+  required: ['supplier_name', 'supplier_gstin', 'supplier_phone', 'supplier_email', 'supplier_invoice_no', 'po_date', 'expected_delivery', 'items'],
 };
 
 const SYSTEM_PROMPT =
   'You are extracting structured purchase order / supplier invoice data from a scanned document or photo for an auto spare ' +
   'parts trading ERP. Extract ONLY what is clearly legible and relevant: the supplier name, the supplier’s own GSTIN (not ' +
-  'the buyer’s), the order/invoice date, the expected delivery date if stated, and the line items actually being ordered ' +
+  'the buyer’s), the supplier’s own phone number and email from their letterhead or footer (not the buyer’s), the order/invoice date, the expected delivery date if stated, and the line items actually being ordered ' +
   'or billed (description, quantity, unit price). For every line item also capture the part/item code, OEM number, brand and ' +
   'HSN code when the document actually prints them — these are what let the ERP recognise a part it already stocks even when ' +
   'this supplier names it differently, so read the line’s own columns carefully. Never guess one: a wrong part number is far ' +
-  'worse than a null. Do not extract or fabricate letterhead boilerplate, terms and conditions, ' +
+  'worse than a null. Apart from the supplier’s name, GSTIN, phone and email, do not extract or fabricate letterhead boilerplate, terms and conditions, ' +
   'bank/payment details, signatures, stamps, or any text unrelated to the order. If a field is not clearly present or ' +
   'legible, return null for it rather than guessing. Never invent a number or item that is not actually visible in the document.';
 
