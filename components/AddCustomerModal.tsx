@@ -7,7 +7,7 @@ import { shopDay } from '@/lib/logbook';
 import { useCompany } from '@/components/CompanyProvider';
 import { keepEnterInsideForm, SAVE_SHORTCUT_HINT } from '@/lib/form-keys';
 
-const emptyForm = { name: '', phone: '', email: '', gstin: '', gst_status: '', gst_checked_on: '', address: '', shipping_address: '', type: 'retail', credit_limit: '' };
+const emptyForm = { name: '', phone: '', email: '', gstin: '', gst_status: '', gst_checked_on: '', address: '', shipping_address: '', type: 'retail' };
 
 type Customer = { id: string; company_id: string; name: string; phone: string; email: string; gstin: string; gst_status?: string | null; gst_checked_on?: string | null; address: string; shipping_address?: string | null; type: string; balance: number };
 
@@ -16,7 +16,7 @@ type AddCustomerModalProps = {
   onSave: (data: Record<string, unknown>) => Promise<Customer>;
   onCreated: (customer: Customer) => void;
   /** Given, the form edits this customer instead of adding one. */
-  customer?: Customer & { credit_limit?: number | string | null };
+  customer?: Customer;
 };
 
 const text = (value: unknown) => (value == null ? '' : String(value));
@@ -29,7 +29,6 @@ export default function AddCustomerModal({ onClose, onSave, onCreated, customer 
     name: text(customer.name), phone: text(customer.phone), email: text(customer.email), gstin: text(customer.gstin),
     gst_status: isGstStatus(customer.gst_status) ? customer.gst_status : '', gst_checked_on: text(customer.gst_checked_on).slice(0, 10),
     address: text(customer.address), shipping_address: text(customer.shipping_address), type: text(customer.type) || 'retail',
-    credit_limit: Number(customer.credit_limit) > 0 ? String(Number(customer.credit_limit)) : '',
   } : emptyForm);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -39,7 +38,6 @@ export default function AddCustomerModal({ onClose, onSave, onCreated, customer 
     setError('');
     setSaving(true);
     try {
-      const creditLimit = Number(form.credit_limit) > 0 ? Number(form.credit_limit) : null;
       // An edit leaves the name alone: bills, payments and the balance find the customer by it.
       const { name, ...details } = form;
       const shippingAddress = form.shipping_address.trim() || null;
@@ -47,8 +45,8 @@ export default function AddCustomerModal({ onClose, onSave, onCreated, customer 
       const gstStatus = isGstStatus(form.gst_status) && form.gstin.trim() ? form.gst_status : null;
       const gstChecked = gstStatus ? form.gst_checked_on || null : null;
       const created = await onSave(editing
-        ? { ...details, shipping_address: shippingAddress, credit_limit: creditLimit, gst_status: gstStatus, gst_checked_on: gstChecked }
-        : { ...form, name, shipping_address: shippingAddress, credit_limit: creditLimit, gst_status: gstStatus, gst_checked_on: gstChecked, balance: 0 });
+        ? { ...details, shipping_address: shippingAddress, gst_status: gstStatus, gst_checked_on: gstChecked }
+        : { ...form, name, shipping_address: shippingAddress, gst_status: gstStatus, gst_checked_on: gstChecked, balance: 0 });
       onCreated(created);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save this customer — please try again.');
@@ -67,29 +65,25 @@ export default function AddCustomerModal({ onClose, onSave, onCreated, customer 
           <div className="form-group"><label className="form-label">Phone</label><input className="form-input" placeholder="10-digit number" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></div>
           <div className="form-group"><label className="form-label">Email</label><input type="email" className="form-input" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></div>
         </div>
-        <div className="form-grid-2">
-          <div className="form-group"><label className="form-label" htmlFor="customer-gstin">GSTIN</label><input id="customer-gstin" className="form-input" placeholder="GST Number" maxLength={20} value={form.gstin} onChange={(event) => {
-            const gstin = event.target.value.toUpperCase();
-            // A different number has not been checked: what was noted for the old one no longer applies.
-            const sameNumber = gstin.replace(/[\s-]/g, '') === text(customer?.gstin).toUpperCase().replace(/[\s-]/g, '');
-            setForm({ ...form, gstin, ...(sameNumber ? {} : { gst_status: '', gst_checked_on: '' }) });
-          }} /><GstinCheck gstin={form.gstin} variant="field" />
-          {tracksGstStatus && (
-            <div className="flex items-center gap-2 mt-2" style={{ flexWrap: 'wrap' }}>
-              <label className="text-sm text-muted" htmlFor="customer-gst-status">GST status on the portal</label>
-              <select id="customer-gst-status" className="form-input form-select" style={{ width: 'auto' }} value={form.gst_status}
-                disabled={checkGstin(form.gstin).status !== 'ok'}
-                onChange={(event) => setForm({ ...form, gst_status: event.target.value, gst_checked_on: event.target.value ? shopDay(new Date()) : '' })}>
-                <option value="">Not checked</option>
-                {GST_STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
-              {form.gst_status && form.gst_checked_on && <span className="text-sm text-muted">checked {checkedOnLabel(form.gst_checked_on)}</span>}
-              {checkGstin(form.gstin).status !== 'ok' && <span className="text-sm text-muted">Type a correct GSTIN first, then use Check status.</span>}
-            </div>
-          )}</div>
-          <div className="form-group"><label className="form-label">Customer Type</label><select className="form-input form-select" value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value })}><option value="retail">Retail</option><option value="wholesale">Wholesale</option><option value="dealer">Dealer</option></select></div>
-        </div>
-        <div className="form-group"><label className="form-label">Credit limit (₹)</label><input type="number" min="0" step="1" className="form-input" placeholder="Leave blank for no limit" value={form.credit_limit} onChange={(event) => setForm({ ...form, credit_limit: event.target.value })} /><span className="text-muted" style={{ fontSize: 12 }}>The most this customer may owe. Billing warns you before going over it.</span></div>
+        <div className="form-group"><label className="form-label" htmlFor="customer-gstin">GSTIN</label><input id="customer-gstin" className="form-input" placeholder="GST Number" maxLength={20} value={form.gstin} onChange={(event) => {
+          const gstin = event.target.value.toUpperCase();
+          // A different number has not been checked: what was noted for the old one no longer applies.
+          const sameNumber = gstin.replace(/[\s-]/g, '') === text(customer?.gstin).toUpperCase().replace(/[\s-]/g, '');
+          setForm({ ...form, gstin, ...(sameNumber ? {} : { gst_status: '', gst_checked_on: '' }) });
+        }} /><GstinCheck gstin={form.gstin} variant="field" />
+        {tracksGstStatus && (
+          <div className="flex items-center gap-2 mt-2" style={{ flexWrap: 'wrap' }}>
+            <label className="text-sm text-muted" htmlFor="customer-gst-status">GST status on the portal</label>
+            <select id="customer-gst-status" className="form-input form-select" style={{ width: 'auto' }} value={form.gst_status}
+              disabled={checkGstin(form.gstin).status !== 'ok'}
+              onChange={(event) => setForm({ ...form, gst_status: event.target.value, gst_checked_on: event.target.value ? shopDay(new Date()) : '' })}>
+              <option value="">Not checked</option>
+              {GST_STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+            {form.gst_status && form.gst_checked_on && <span className="text-sm text-muted">checked {checkedOnLabel(form.gst_checked_on)}</span>}
+            {checkGstin(form.gstin).status !== 'ok' && <span className="text-sm text-muted">Type a correct GSTIN first, then use Check status.</span>}
+          </div>
+        )}</div>
         <div className="form-group"><label className="form-label" htmlFor="customer-address">Bill To address</label><textarea id="customer-address" className="form-input" rows={3} placeholder="Full postal address" value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} /></div>
         <div className="form-group"><label className="form-label" htmlFor="customer-shipping-address">Ship To address (optional)</label><textarea id="customer-shipping-address" className="form-input" rows={3} placeholder="Leave blank if goods go to the Bill To address" value={form.shipping_address} onChange={(event) => setForm({ ...form, shipping_address: event.target.value })} /><span className="text-muted" style={{ fontSize: 12 }}>Left blank, Ship To on the bill shows the Bill To address.</span></div>
       </div>
