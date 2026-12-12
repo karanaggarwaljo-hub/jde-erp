@@ -2,6 +2,18 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-12 — Choose which items on a scanned bill to add
+
+You asked for a way to pick which items from a scanned bill get added and which don't.
+
+- Each item on the **Record Purchase from File** screen now has a **tick box**. Untick anything
+  you don't want in stock: freight, an item you returned, a line the scan misread.
+- The box at the top of the column ticks or unticks every item at once.
+- An unticked item shows **Not added**. It isn't counted in the total or the balance to the
+  supplier, isn't checked for problems, and isn't recorded.
+- Below the list it says how many items will be added ("2 of 3 items will be added"), and the
+  message after saving says how many were left off.
+
 ## 2026-12-12 — Scanned bills now read the supplier's phone and email
 
 You said scanning a bill did not pick up the supplier's number and email.

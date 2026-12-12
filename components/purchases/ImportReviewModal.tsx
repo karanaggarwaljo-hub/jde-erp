@@ -50,6 +50,8 @@ export type ImportReviewModalProps = {
    *  it is remembered when the purchase is recorded, so their next bill matches it by itself. */
   onPickPart: (index: number, label: string) => void;
   importNewPartCount: number;
+  /** How many lines are ticked to be added (lib/client-import.ts ImportedLine.skip). */
+  importIncludedCount: number;
   importPriceChangeCount: number;
   importWarningCount: number;
   importUndecidedCount: number;
@@ -74,7 +76,7 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
   const {
     importPreview, setImportPreview, importedPreviewTotal, importReviews, updateImportedLine,
     importLinks, setImportLinks, onPickPart,
-    importNewPartCount, importPriceChangeCount, importWarningCount, importUndecidedCount,
+    importNewPartCount, importIncludedCount, importPriceChangeCount, importWarningCount, importUndecidedCount,
     importFillCount, importHasInvalidLine,
     importPaymentStatus, setImportPaymentStatus, moneySlot, importAmountPaid, setImportAmountPaid,
     importPaidAmount,
@@ -186,12 +188,25 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
 
         <div style={{ overflowX: 'auto', maxHeight: '330px', overflowY: 'auto' }}>
           <table className="erp-table">
-            <thead><tr><th>Item</th><th className="text-right">Qty</th><th className="text-right">Unit cost (₹)</th><th className="text-right">Amount (₹)</th><th>Match in Stock / review</th></tr></thead>
+            <thead><tr>
+              <th style={{ width: '44px' }}>
+                {/* Tick the items to add; untick anything on the bill you don't want in stock. */}
+                <input type="checkbox" aria-label="Add every item" title="Add every item / none" disabled={confirmingImport}
+                  checked={importIncludedCount === importPreview.lines.length}
+                  ref={(box) => { if (box) box.indeterminate = importIncludedCount > 0 && importIncludedCount < importPreview.lines.length; }}
+                  onChange={(event) => setImportPreview({ ...importPreview, lines: importPreview.lines.map((each) => ({ ...each, skip: !event.target.checked })) })} />
+              </th>
+              <th>Item</th><th className="text-right">Qty</th><th className="text-right">Unit cost (₹)</th><th className="text-right">Amount (₹)</th><th>Match in Stock / review</th></tr></thead>
             <tbody>{importPreview.lines.map((line, index) => {
               const review = importReviews[index];
               const suggestion = review?.match.kind === 'suggested' ? review.match.product : null;
-              const isInvalid = !line.description.trim() || line.quantity <= 0 || line.unit_price <= 0;
-              return <tr key={index} style={isInvalid ? { background: 'var(--color-danger-bg)' } : undefined}>
+              const skipped = Boolean(line.skip);
+              const isInvalid = !skipped && (!line.description.trim() || line.quantity <= 0 || line.unit_price <= 0);
+              return <tr key={index} data-testid={`import-line-${index}`} style={isInvalid ? { background: 'var(--color-danger-bg)' } : skipped ? { opacity: 0.5 } : undefined}>
+                <td>
+                  <input type="checkbox" aria-label={`Add item ${index + 1}`} checked={!skipped} disabled={confirmingImport}
+                    onChange={(event) => updateImportedLine(index, { skip: !event.target.checked })} />
+                </td>
                 <td style={{ minWidth: '250px' }}>
                   <input list="import-part-options" className="form-input" aria-label={`Item ${index + 1}`} value={line.description} disabled={confirmingImport} onChange={(event) => updateImportedLine(index, { description: event.target.value })} />
                   {/* These are what let the next invoice from any supplier recognise this
@@ -210,7 +225,9 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
                 <td style={{ minWidth: '118px' }}><input type="number" min="0.01" step="0.01" className="form-input text-right" aria-label={`Unit cost for item ${index + 1}`} value={line.unit_price} disabled={confirmingImport} onChange={(event) => updateImportedLine(index, { unit_price: Number(event.target.value) })} /></td>
                 <td className="text-right font-semibold">₹{money(line.quantity * line.unit_price)}</td>
                 <td style={{ minWidth: '300px' }}>
-                  {review?.needsDecision && review.match.kind === 'suggested' ? (
+                  {skipped ? (
+                    <span className="badge badge-muted">Not added</span>
+                  ) : review?.needsDecision && review.match.kind === 'suggested' ? (
                     // Deliberately unresolved until the owner says so: the names only look
                     // alike, and guessing wrong puts this stock on the wrong part.
                     review.match.others && review.match.others.length > 0 ? (
@@ -294,13 +311,13 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
                       {pickerFor(index)}
                     </div>
                   )}
-                  {review && review.fills.length > 0 && (
+                  {!skipped && review && review.fills.length > 0 && (
                     <div className="text-success" style={{ fontSize: '12px', marginTop: '4px' }}>
                       Will fill in from this invoice: {review.fills.join(', ')}
                     </div>
                   )}
-                  {review?.conflicts.map((conflict) => <div key={conflict} className="text-warning" style={{ fontSize: '12px', marginTop: '4px' }}>{conflict}</div>)}
-                  {review?.warnings.map((warning) => <div key={warning} className={warning.includes('must be') ? 'text-danger' : 'text-warning'} style={{ fontSize: '12px', marginTop: '4px' }}>{warning}</div>)}
+                  {!skipped && review?.conflicts.map((conflict) => <div key={conflict} className="text-warning" style={{ fontSize: '12px', marginTop: '4px' }}>{conflict}</div>)}
+                  {!skipped && review?.warnings.map((warning) => <div key={warning} className={warning.includes('must be') ? 'text-danger' : 'text-warning'} style={{ fontSize: '12px', marginTop: '4px' }}>{warning}</div>)}
                 </td>
               </tr>;
             })}</tbody>
@@ -308,12 +325,17 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
         </div>
 
         <div className="pager">
-          <div className="pager-info"><strong>{importPreview.lines.length}</strong> {importPreview.lines.length === 1 ? 'line item' : 'line items'}</div>
+          <div className="pager-info">
+            {importIncludedCount === importPreview.lines.length
+              ? <><strong>{importPreview.lines.length}</strong> {importPreview.lines.length === 1 ? 'line item' : 'line items'}</>
+              : <><strong>{importIncludedCount}</strong> of {importPreview.lines.length} items will be added · untick any you don&apos;t want</>}
+          </div>
           <div className="pager-info">Total <strong>₹{money(importedPreviewTotal)}</strong></div>
         </div>
       </div>
 
-      {importHasInvalidLine && <div className="alert alert-danger" role="alert">Fix the red rows before recording this purchase.</div>}
+      {importHasInvalidLine && <div className="alert alert-danger" role="alert">Fix the red rows before recording this purchase, or untick them to leave them off.</div>}
+      {importIncludedCount === 0 && <div className="alert alert-warning" role="alert">No items are ticked. Tick the items you want to add to stock.</div>}
       {importUndecidedCount > 0 && (
         <div className="alert alert-warning" role="alert">
           {importUndecidedCount === 1 ? 'One item looks' : `${importUndecidedCount} items look`} like {importUndecidedCount === 1 ? 'a part' : 'parts'} you already stock under a different name.
@@ -353,7 +375,7 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
         {importFillCount > 0 && ' Blank details on parts you already stock will be filled in from this invoice; anything you entered yourself is left alone.'}
       </p>
     </div>
-    <div className="modal-footer"><button type="button" className="btn btn-secondary" disabled={confirmingImport} onClick={() => { setImportPreview(null); setImportLinks({}); }}>Cancel</button><button type="button" className="btn btn-primary" onClick={confirmImportedPO} disabled={!importPreview.supplier.trim() || importHasInvalidLine || importUndecidedCount > 0 || confirmingImport}>{confirmingImport ? 'Saving…' : `Record Purchase${importWarningCount > 0 ? ' After Review' : ''}`}</button></div>
+    <div className="modal-footer"><button type="button" className="btn btn-secondary" disabled={confirmingImport} onClick={() => { setImportPreview(null); setImportLinks({}); }}>Cancel</button><button type="button" className="btn btn-primary" onClick={confirmImportedPO} disabled={!importPreview.supplier.trim() || importHasInvalidLine || importUndecidedCount > 0 || importIncludedCount === 0 || confirmingImport}>{confirmingImport ? 'Saving…' : `Record Purchase${importWarningCount > 0 ? ' After Review' : ''}`}</button></div>
     </div></div>
   );
 }
