@@ -2,6 +2,16 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-13 — AI: a service out of credit no longer slows every answer
+
+You asked whether all the AI services are working. Checked in Vercel on 13 December at about 9:50 PM:
+Groq answers; Google (Gemini) was briefly overloaded (Google's side, temporary); Cerebras says
+"payment required" (its free use has ended); Claude and OpenRouter have no key yet.
+
+- Cerebras's "payment required" reply was not recognised, so the ERP asked Cerebras first on every AI
+  request and waited for it to refuse. An account out of credit is now set aside for 10 minutes at a
+  time, like one that has used up its free allowance, so the working services answer straight away.
+
 ## 2026-12-13 — HSN codes filled in automatically
 
 You asked why new parts always had a blank HSN code, and for it to be filled in automatically.

@@ -33,7 +33,10 @@ export class AiUnavailableError extends Error {
 }
 
 export function classifyStatus(status: number): AiFailureKind {
-  if (status === 429) return 'quota';
+  // 402 is an account out of credit ("Payment required … visit your billing tab"). It was read as
+  // unknown, which sets no cooldown, so a service with no credit left was asked first on every
+  // request and held each answer up while it refused (Cerebras, December 2026).
+  if (status === 429 || status === 402) return 'quota';
   if (status === 401 || status === 403) return 'auth';
   // 404 is NOT our fault, and used to be treated as one. From an OpenAI-compatible endpoint it
   // means "no such model" — the name this provider is configured with has been retired or renamed.
