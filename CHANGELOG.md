@@ -2,6 +2,18 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-13 — AI: no paying twice for one answer
+
+You asked to cut the AI's token use.
+
+- **Claude is no longer raced.** When an AI answer took more than a few seconds, the ERP started a
+  free service alongside it and used whichever finished first. If the free one won, Claude's work
+  was thrown away but still paid for. Now Claude is given its full time; a free service only steps
+  in when Claude actually fails (busy, out of credit, or no answer), and then at once.
+- **Token use is logged per feature** in the server log (Vercel → Logs, search "[ai] anthropic"),
+  e.g. "purchase_document: 2,710 in, 1,402 out", so the real figures can be checked against the
+  estimate. What you are billed is on the Usage page at console.anthropic.com.
+
 ## 2026-12-13 — Claude Haiku as the main AI
 
 You asked to add Claude Haiku, so the AI stops failing when the free services run out.
