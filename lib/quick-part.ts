@@ -14,6 +14,7 @@
  */
 
 import { cleanHsnCode } from '@/lib/hsn';
+import { guessHsn, type HsnPart } from '@/lib/hsn-guess';
 import { partLabel } from '@/lib/trade-history';
 
 /** The quick-add form as typed: every box is text until it is checked. */
@@ -78,8 +79,9 @@ function amount(value: string): number | null {
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** Checks the form and turns it into what the save takes, or says in plain words what to fix. */
-export function checkQuickPart(form: QuickPartForm, existing: readonly ExistingPart[] = []): QuickPartCheck {
+/** Checks the form and turns it into what the save takes, or says in plain words what to fix.
+ *  `known` is the shop's parts with their HSN codes: a blank HSN box is filled from them. */
+export function checkQuickPart(form: QuickPartForm, existing: readonly ExistingPart[] = [], known: readonly HsnPart[] = []): QuickPartCheck {
   const name = form.name.trim().replace(/\s+/g, ' ');
   const partNumber = form.partNumber.trim().toUpperCase();
   const brand = form.brand.trim();
@@ -97,9 +99,10 @@ export function checkQuickPart(form: QuickPartForm, existing: readonly ExistingP
   if (stock === null || stock < 0) return { ok: false, error: 'Type how many you have now (0 or more).' };
   if (Math.round(stock * 100) !== stock * 100) return { ok: false, error: 'How many you have can have at most 2 decimals.' };
 
+  // Left blank, it is worked out from the shop's own parts (lib/hsn-guess.ts), never saved empty.
   const hsnText = form.hsn.trim();
-  const hsn = hsnText ? cleanHsnCode(hsnText) : '';
-  if (hsnText && !hsn) return { ok: false, error: 'An HSN code is 4, 6 or 8 digits, like 8431. Leave it blank if you do not know it.' };
+  const hsn = hsnText ? cleanHsnCode(hsnText) : guessHsn({ name, category: form.category }, known).code;
+  if (!hsn) return { ok: false, error: 'An HSN code is 4, 6 or 8 digits, like 8431. Clear the box to have it filled in for you.' };
 
   if (partNumber) {
     // The database refuses one number twice for the same brand too; said here first, with the

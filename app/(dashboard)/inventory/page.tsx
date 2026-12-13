@@ -33,6 +33,7 @@ import { buildPartsWorksheet, countUnanswered, worksheetToCsv, worksheetFileName
 import { correctOldestLayerCost, setProductStock } from '@/lib/client-fifo';
 import { saveEach, IMPORT_SAVES_AT_ONCE } from '@/lib/bulk-save';
 import { createPart } from '@/lib/client-inventory';
+import { hsnToSave } from '@/lib/hsn-guess';
 import { parseJsonOrThrow } from '@/lib/parseJsonOrThrow';
 import { fifoCostLookup, totalStockValue } from '@/lib/stock-value';
 import { resizeImageForUpload, DOCUMENT_SCAN_DIMENSION } from '@/lib/imageResize';
@@ -418,6 +419,8 @@ export default function InventoryPage() {
         // Saved as a list; the database tidies it the same way (lib/part-numbers.ts).
         other_numbers: cleanOtherNumbers(splitNumberList(formData.other_numbers), formData.part_number),
         other_names: cleanOtherNames(splitNameList(formData.other_names), formData.name),
+        // A blank HSN box saves the code the form showed in it (lib/hsn-guess.ts).
+        hsn_code: hsnToSave(formData.hsn_code, { name: formData.name, category: formData.category }, products),
         cost_price: newCostPrice,
         mrp: Number(formData.mrp),
         sale_price: Number(formData.sale_price),
