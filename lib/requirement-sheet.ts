@@ -19,7 +19,21 @@ export type SheetLine = {
   qty: number;
   /** Who to order it from: the supplier it was last bought from, or typed in. */
   supplier: string;
+  /** Unticked: kept on the sheet but left out of this order (print, message and purchase). The
+   *  owner asked to choose which items to order without deleting the rest (December 2026). */
+  skip?: boolean;
 };
+
+/** The lines ticked for this order. */
+export function tickedLines(lines: readonly SheetLine[]): SheetLine[] {
+  return lines.filter((line) => !line.skip);
+}
+
+/** The supplier every ticked line names, or '' when they name none or different ones. */
+export function commonSupplier(lines: readonly SheetLine[]): string {
+  const names = Array.from(new Set(lines.map((line) => line.supplier.trim())));
+  return names.length === 1 ? names[0] : '';
+}
 
 /** How long an order should last, in plain words, as the one setting the sheet has. */
 export const COVER_CHOICES: Array<{ days: number; label: string }> = [
@@ -86,7 +100,7 @@ export function readSavedSheet(raw: string | null): SheetLine[] | null {
     if (!Array.isArray(parsed)) return null;
     return parsed
       .filter((line): line is SheetLine => Boolean(line) && typeof line === 'object' && typeof (line as SheetLine).partId === 'string' && typeof (line as SheetLine).name === 'string')
-      .map((line) => ({ partId: line.partId, partNumber: String(line.partNumber ?? ''), name: line.name, qty: cleanQty(line.qty), supplier: String(line.supplier ?? '') }));
+      .map((line) => ({ partId: line.partId, partNumber: String(line.partNumber ?? ''), name: line.name, qty: cleanQty(line.qty), supplier: String(line.supplier ?? ''), ...(line.skip ? { skip: true } : {}) }));
   } catch {
     return null;
   }

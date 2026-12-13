@@ -2,6 +2,19 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-13 — What to Order: tick the parts to order
+
+You said you couldn't choose which items on What to Order to add and which not.
+
+- Each part on the requirement sheet now has a **tick box**, and the box at the top ticks or
+  unticks them all. An unticked part stays on the sheet (greyed) for another day but is left out
+  of this order: Print, WhatsApp, Copy and Make purchase use only the ticked parts, and the count
+  and rough cost below the list follow them ("2 of 3 parts ticked · 17 pcs · about ₹9,150").
+- **Order from:** type or pick the supplier next to Make purchase. Before, Make purchase stayed
+  greyed out unless every part on the sheet named the same supplier, or one was picked in "Show".
+  When all the ticked parts name the same supplier, it is filled in for you.
+- What you tick is remembered on this computer, like the rest of the sheet.
+
 ## 2026-12-12 — HSN codes from scanned bills
 
 You asked for the HSN code of every scanned item.
