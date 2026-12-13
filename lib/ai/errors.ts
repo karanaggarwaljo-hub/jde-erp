@@ -114,6 +114,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   gemini: 'Google',
   groq: 'Groq',
   cerebras: 'Cerebras',
+  zai: 'Z.ai (GLM)',
 };
 
 export function providerLabel(provider: string): string {
