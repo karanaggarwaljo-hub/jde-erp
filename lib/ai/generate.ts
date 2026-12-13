@@ -289,6 +289,10 @@ export async function generateJson<T>(request: AiJsonRequest): Promise<{ data: T
     const winner = await raceProviders<T>(candidates, request, hedgeMs(request), attempts);
     if (attempts.length) {
       console.warn(`[ai] ${winner.provider} answered after ${attempts.map((a) => `${a.provider}:${a.kind}`).join(', ')}`);
+    } else {
+      // Which service answered each request, so "is every AI working?" can be read off the log
+      // (Vercel → Logs, search "[ai]") instead of only ever seeing the failures.
+      console.info(`[ai] ${winner.provider} answered ${request.schemaName ?? 'a request'} (${winner.model})`);
     }
     return winner;
   } catch (error) {
