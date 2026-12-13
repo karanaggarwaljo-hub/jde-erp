@@ -1,0 +1,137 @@
+'use client';
+
+/**
+ * "Add a new part" over an open bill: the part being sold is not in Stock yet.
+ *
+ * Kept to what a counter sale needs — the name, the price, how many are on the shelf — with the
+ * rest optional and folded beneath. It saves the part to Stock the same way Stock does (with its
+ * opening batch), and the bill puts it on as a line straight after, so the sale carries on from
+ * where it stopped. The rules are in lib/quick-part.ts.
+ */
+
+import { useId, useState, type FormEvent } from 'react';
+import { PackagePlus } from 'lucide-react';
+import { keepEnterInsideForm, SAVE_SHORTCUT_HINT } from '@/lib/form-keys';
+import { checkQuickPart, emptyQuickPart, type ExistingPart, type QuickPartForm, type QuickPartInput } from '@/lib/quick-part';
+
+export type QuickAddPartProps = {
+  /** What was typed in the part search box, placed into the part number and name boxes. */
+  typed: string;
+  /** Parts already in Stock, so one already there is named instead of added twice. */
+  existing: readonly ExistingPart[];
+  /** The categories in use, offered as suggestions. */
+  categories: readonly string[];
+  /** Saves the part and puts it on the bill. Throws with a message the person can act on. */
+  onSave: (input: QuickPartInput) => Promise<void>;
+  onClose: () => void;
+};
+
+export default function QuickAddPart({ typed, existing, categories, onSave, onClose }: QuickAddPartProps) {
+  const [form, setForm] = useState<QuickPartForm>(() => emptyQuickPart(typed));
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const id = useId();
+  const field = (key: keyof QuickPartForm) => ({
+    id: `${id}-${key}`,
+    value: form[key],
+    onChange: (event: { target: { value: string } }) => setForm((current) => ({ ...current, [key]: event.target.value })),
+  });
+  // The first box still empty takes the cursor: the name when a part number was typed, the price
+  // when the name was.
+  const firstEmpty: keyof QuickPartForm = form.name.trim() ? 'salePrice' : 'name';
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (saving) return;
+    const checked = checkQuickPart(form, existing);
+    if (!checked.ok) {
+      setError(checked.error);
+      return;
+    }
+    setError('');
+    setSaving(true);
+    try {
+      await onSave(checked.input);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'This part was not added. Try again.');
+      setSaving(false);
+    }
+  };
+
+  const stock = Number(form.stock);
+
+  return (
+    <div className="modal-overlay">
+      <div className="modal-box" style={{ maxWidth: '560px' }} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}>
+        <form
+          onSubmit={submit}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !saving) { event.preventDefault(); onClose(); return; }
+            keepEnterInsideForm(event, !saving);
+          }}
+        >
+          <div className="modal-header">
+            <div>
+              <h3 id={`${id}-title`} className="modal-title flex items-center gap-2"><PackagePlus size={18} aria-hidden="true" /> Add a new part</h3>
+              <div className="text-muted text-sm" style={{ marginTop: '3px' }}>It is saved in Stock and put on this bill.</div>
+            </div>
+            <button type="button" className="btn btn-ghost btn-sm" aria-label="Close" onClick={onClose} disabled={saving}>✕</button>
+          </div>
+          <div className="modal-body flex flex-col gap-4">
+            {error && <div className="alert alert-danger" role="alert">{error}</div>}
+            <div className="form-group">
+              <label className="form-label" htmlFor={`${id}-name`}>Part name *</label>
+              <input className="form-input" required autoComplete="off" placeholder="e.g. Spider kit (cross)" autoFocus={firstEmpty === 'name'} {...field('name')} />
+            </div>
+            <div className="form-grid-2">
+              <div className="form-group">
+                <label className="form-label" htmlFor={`${id}-salePrice`}>Selling price (₹) *</label>
+                <input className="form-input" required inputMode="decimal" autoComplete="off" placeholder="Rate on this bill" autoFocus={firstEmpty === 'salePrice'} {...field('salePrice')} />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor={`${id}-stock`}>How many you have now *</label>
+                <input className="form-input" required inputMode="decimal" autoComplete="off" {...field('stock')} />
+                <span className={stock === 0 && form.stock.trim() !== '' ? 'text-warning text-sm' : 'text-muted text-sm'}>
+                  {stock === 0 && form.stock.trim() !== ''
+                    ? 'With 0, this bill takes it below zero.'
+                    : 'Count the ones on this bill too.'}
+                </span>
+              </div>
+            </div>
+            <div className="form-grid-2">
+              <div className="form-group">
+                <label className="form-label" htmlFor={`${id}-partNumber`}>Part number</label>
+                <input className="form-input" autoComplete="off" placeholder="Automatic if blank" {...field('partNumber')} onChange={(event) => setForm((current) => ({ ...current, partNumber: event.target.value.toUpperCase() }))} />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor={`${id}-costPrice`}>Cost price (₹)</label>
+                <input className="form-input" inputMode="decimal" autoComplete="off" placeholder="What you paid" {...field('costPrice')} />
+                <span className="text-muted text-sm">For profit. Leave blank if you don&apos;t know.</span>
+              </div>
+            </div>
+            <div className="form-grid-2">
+              <div className="form-group">
+                <label className="form-label" htmlFor={`${id}-hsn`}>HSN code</label>
+                <input className="form-input" inputMode="numeric" autoComplete="off" placeholder="e.g. 8431" maxLength={14} {...field('hsn')} />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor={`${id}-brand`}>Brand</label>
+                <input className="form-input" autoComplete="off" placeholder="e.g. JCB" {...field('brand')} />
+              </div>
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor={`${id}-category`}>Category</label>
+              <input className="form-input" autoComplete="off" list={`${id}-categories`} placeholder="e.g. Filters" {...field('category')} />
+              <datalist id={`${id}-categories`}>{categories.map((category) => <option key={category} value={category} />)}</datalist>
+            </div>
+          </div>
+          <div className="modal-footer">
+            <span className="text-muted text-sm" style={{ marginRight: 'auto' }}>{SAVE_SHORTCUT_HINT}</span>
+            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>Cancel</button>
+            <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Adding…' : 'Add to Stock & bill'}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

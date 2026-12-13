@@ -43,6 +43,8 @@ import { useCompanyTable } from '@/lib/useCompanyTable';
 import { usePartPhotos } from '@/lib/usePartPhotos';
 import { buildCustomerLedger } from '@/lib/customer-ledger';
 import AddCustomerModal from '@/components/AddCustomerModal';
+import { createPart } from '@/lib/client-inventory';
+import type { QuickPartInput } from '@/lib/quick-part';
 import PartPicker from '@/components/PartPicker';
 import ReceivePaymentModal from '@/components/ReceivePaymentModal';
 import { useEntryIntent } from '@/lib/use-entry-intent';
@@ -93,6 +95,27 @@ function todayIso() {
 // How many invoice rows are painted at once. Every invoice is already in memory — this changes
 // nothing about what is loaded, only how much of it is rendered, so paging costs no extra request.
 const PAGE_SIZE = 25;
+
+/** A Stock row as the part search and the bill's lines know it. `value` is what a line stores and
+ *  what the save path matches on. Numbers are coerced here: Postgres numeric columns arrive as
+ *  strings over the REST API, and the search ranking and the stock/below-cost warnings compare them. */
+function partOptionOf(product: Product, label: string, photo: string | null): PartOption & { photo: string | null } {
+  return {
+    id: product.id,
+    value: label,
+    otherNumbers: product.other_numbers ?? [],
+    otherNames: product.other_names ?? [],
+    price: Number(product.sale_price) || 0,
+    costPrice: Number(product.cost_price) || 0,
+    category: product.category,
+    partNumber: product.part_number,
+    name: product.name,
+    brand: product.brand,
+    stock: Number(product.current_stock) || 0,
+    hsn: product.hsn_code,
+    photo,
+  };
+}
 
 // Reference data, not business data: the statutory GST state codes, which are the first two
 // digits of every GSTIN. Used only to name the place of supply on a tax invoice — nothing here
@@ -152,30 +175,25 @@ export default function SalesPage() {
   // Only to grey out Edit and Delete on an invoice goods have already come back against.
   const { rows: salesReturns, reload: reloadSalesReturns } = useCompanyTable<SalesReturnRow>('sales_returns');
 
-  // `value` is what a line stores and what the save path matches on, so it stays exactly the
-  // label it has always been. The rest are fields off the same already-loaded product row, used to
-  // search for the part and to describe the line once it is on the invoice.
-  //
-  // Numbers are coerced here rather than at each use: Postgres numeric columns arrive as strings
-  // over the REST API, and the search ranking and the stock/below-cost warnings compare them.
   // Each part's label, unique even for one part kept in two brands (lib/trade-history.ts). A line
   // is matched back to its part by this label, so every lookup below uses the same one.
   const labelOf = useMemo(() => partLabeler(products), [products]);
-  const partOptions = useMemo(() => products.map((product) => ({
-    id: product.id,
-    value: labelOf(product),
-    otherNumbers: product.other_numbers ?? [],
-    otherNames: product.other_names ?? [],
-    price: Number(product.sale_price) || 0,
-    costPrice: Number(product.cost_price) || 0,
-    category: product.category,
-    partNumber: product.part_number,
-    name: product.name,
-    brand: product.brand,
-    stock: Number(product.current_stock) || 0,
-    hsn: product.hsn_code,
-    photo: photoFor(product)?.url ?? null,
-  })), [products, photoFor, labelOf]);
+  const partOptions = useMemo(
+    () => products.map((product) => partOptionOf(product, labelOf(product), photoFor(product)?.url ?? null)),
+    [products, photoFor, labelOf]
+  );
+
+  // A part sold before it was ever entered in Stock, added from the bill (components/sales/
+  // QuickAddPart.tsx) by the same save Stock uses, so it gets its opening batch and a part number
+  // decided by the database. Returned as the option the bill puts on as a line. Its label is worked
+  // out against the catalogue as it is once the new part is in it, which is what the reload below
+  // makes `partOptions`, so the line still matches its part when the bill is saved.
+  const quickAddPart = useCallback(async (input: QuickPartInput): Promise<PartOption> => {
+    if (!activeCompany) throw new Error('No company is active. Reload the page and try again.');
+    const created = await createPart({ companyId: activeCompany.id, ...input }) as unknown as Product;
+    await reloadProducts();
+    return partOptionOf(created, partLabeler([...products, created])(created), null);
+  }, [activeCompany, products, reloadProducts]);
 
   // A customer's word for a part, saved from the bill the first time the part is found under it
   // (components/PartPicker.tsx), so next time it is found straight away.
@@ -1917,6 +1935,7 @@ Save it anyway?`,
           setShowInvoiceModal={setShowInvoiceModal} setShowAddCustomer={setShowAddCustomer}
           saveInvoice={saveInvoice} saveDraftInvoice={saveDraftInvoice}
           rememberPartName={rememberPartName}
+          quickAddPart={quickAddPart}
           tracksGstStatus={activeCompany?.gst_status_tracking !== false}
         />
       )}

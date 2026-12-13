@@ -2,6 +2,24 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-13 — Add a new part while making a bill
+
+You asked for a quick way to add a part that is not in Stock yet, without leaving the bill.
+
+- When the search box on a bill finds nothing, it now offers **Add “…” to Stock**. Press it, or just
+  press **Enter**. A **New part** button above the search box does the same at any time.
+- A small form opens with what you typed already filled in: a leading part number (like GN-U107)
+  goes in Part number and the rest in the name. Only three things are needed: the **name**, the
+  **selling price**, and **how many you have now** (count the ones on this bill too). Cost price,
+  HSN code, brand and category are optional. A blank part number gets the next SP- number.
+- **Add to Stock & bill** saves the part in Stock, with its cost as its first batch so profit is
+  right from its first sale, and puts it on the bill at that price. The bill stays open where you
+  left it, and the part is found by search from then on.
+- A part already in Stock is named instead of added twice ("32/925694 is already in Stock as Fuel
+  filter 3DX"), so you can pick it from the list instead.
+- **Bill it as a one-off line** is still there for something you will never stock (like a
+  service charge). It moves no stock and is not saved as a part.
+
 ## 2026-12-13 — AI: no paying twice for one answer
 
 You asked to cut the AI's token use.
