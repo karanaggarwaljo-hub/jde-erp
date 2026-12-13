@@ -13,6 +13,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { PackagePlus } from 'lucide-react';
 import { keepEnterInsideForm, SAVE_SHORTCUT_HINT } from '@/lib/form-keys';
 import { checkQuickPart, emptyQuickPart, type ExistingPart, type QuickPartForm, type QuickPartInput } from '@/lib/quick-part';
+import { guessHsn, type HsnPart } from '@/lib/hsn-guess';
 
 export type QuickAddPartProps = {
   /** What was typed in the part search box, placed into the part number and name boxes. */
@@ -21,12 +22,14 @@ export type QuickAddPartProps = {
   existing: readonly ExistingPart[];
   /** The categories in use, offered as suggestions. */
   categories: readonly string[];
+  /** The shop's parts with their HSN codes, to fill the HSN box when it is left blank. */
+  known: readonly HsnPart[];
   /** Saves the part and puts it on the bill. Throws with a message the person can act on. */
   onSave: (input: QuickPartInput) => Promise<void>;
   onClose: () => void;
 };
 
-export default function QuickAddPart({ typed, existing, categories, onSave, onClose }: QuickAddPartProps) {
+export default function QuickAddPart({ typed, existing, categories, known, onSave, onClose }: QuickAddPartProps) {
   const [form, setForm] = useState<QuickPartForm>(() => emptyQuickPart(typed));
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -43,7 +46,7 @@ export default function QuickAddPart({ typed, existing, categories, onSave, onCl
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (saving) return;
-    const checked = checkQuickPart(form, existing);
+    const checked = checkQuickPart(form, existing, known);
     if (!checked.ok) {
       setError(checked.error);
       return;
@@ -59,6 +62,8 @@ export default function QuickAddPart({ typed, existing, categories, onSave, onCl
   };
 
   const stock = Number(form.stock);
+  // A blank HSN box shows the code it will be saved with, worked out as the name is typed.
+  const hsnGuess = form.hsn.trim() ? null : guessHsn({ name: form.name, category: form.category }, known);
 
   return (
     <div className="modal-overlay">
@@ -112,7 +117,8 @@ export default function QuickAddPart({ typed, existing, categories, onSave, onCl
             <div className="form-grid-2">
               <div className="form-group">
                 <label className="form-label" htmlFor={`${id}-hsn`}>HSN code</label>
-                <input className="form-input" inputMode="numeric" autoComplete="off" placeholder="e.g. 8431" maxLength={14} {...field('hsn')} />
+                <input className="form-input" inputMode="numeric" autoComplete="off" maxLength={14} {...field('hsn')} value={form.hsn || hsnGuess?.code || ''} />
+                {hsnGuess && <span className="text-muted text-sm">Filled in: {hsnGuess.why}.</span>}
               </div>
               <div className="form-group">
                 <label className="form-label" htmlFor={`${id}-brand`}>Brand</label>

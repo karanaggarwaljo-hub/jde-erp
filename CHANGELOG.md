@@ -2,6 +2,28 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-13 — HSN codes filled in automatically
+
+You asked why new parts always had a blank HSN code, and for it to be filled in automatically.
+
+- **Every new part now gets an HSN code**, however it is added: Stock → Add a part, New part on a
+  bill, a scanned purchase bill, or an uploaded list. If you leave the HSN box blank, the box shows
+  the code it will save, with the reason under it (for example "Filled in: usual code for
+  filters"). Type over it to use your own code.
+- How it is worked out, from your own parts first:
+  1. the same part already in Stock;
+  2. your parts with a similar name ("Boom Tube (2006)" takes 8412, like your "boom tube 3dx");
+  3. a word in the name (filter 8421, bearing 8482, seal 4016, oil 271019, pump 8413, bolt/nut
+     7318 and so on), checked against the part's category;
+  4. the code most of your parts in that category use;
+  5. otherwise 8431, the usual code for JCB machine parts.
+- Checked against your 344 parts that already had codes, it agreed with your code (first 4 digits)
+  84% of the time. Most differences were parts you had coded two different ways.
+- The 7 parts added this week without a code were filled in: SP-00295 Planetary Gear Complete Set
+  8483, SP-00296 and SP-00299 KPC Kit 8431, SP-00297 BKT Pin bush kit 8431, SP-00298 KING PIN KIT
+  8431, SP-00302 SERVO API CK 4 15l 271019, SP-00303 Boom Tube (2006) 8412.
+- These are best guesses. Ask your accountant to confirm the codes on your best-selling parts once.
+
 ## 2026-12-13 — Add a new part while making a bill
 
 You asked for a quick way to add a part that is not in Stock yet, without leaving the bill.

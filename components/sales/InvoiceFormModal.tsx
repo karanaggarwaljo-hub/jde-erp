@@ -661,6 +661,7 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
       <QuickAddPart
         typed={quickAdd}
         existing={partOptions}
+        known={partOptions.map((part) => ({ name: part.name, category: part.category, hsn_code: part.hsn }))}
         categories={[...new Set(partOptions.map((part) => (part.category ?? '').trim()).filter(Boolean))].sort()}
         onSave={saveQuickPart}
         onClose={closeQuickAdd}
