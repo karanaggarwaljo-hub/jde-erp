@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addLine, addSuggestions, cleanQty, readSavedSheet, sheetSuppliers, sheetText, suggestedLines, type SheetLine } from '../lib/requirement-sheet';
+import { addLine, addSuggestions, cleanQty, commonSupplier, readSavedSheet, sheetSuppliers, sheetText, suggestedLines, tickedLines, type SheetLine } from '../lib/requirement-sheet';
 import type { PartPlan } from '../lib/stock-planning';
 
 const line = (partId: string, qty = 1, supplier = ''): SheetLine => ({ partId, partNumber: `PN-${partId}`, name: `part ${partId}`, qty, supplier });
@@ -41,4 +41,19 @@ test('suppliers are listed by name with "no supplier" last; a bad saved sheet re
   assert.equal(readSavedSheet('not json'), null);
   assert.equal(readSavedSheet('{"a":1}'), null);
   assert.deepEqual(readSavedSheet(JSON.stringify([line('a', 0), { junk: true }])), [line('a', 1)]);
+});
+
+/** The owner: in What to Order he could not choose which items to order and which not (December 2026). */
+test('unticked parts stay on the sheet but are left out of the order', () => {
+  const sheet: SheetLine[] = [
+    { partId: 'a', partNumber: 'A1', name: 'Bush', qty: 2, supplier: 'Sharma Spares' },
+    { partId: 'b', partNumber: 'B1', name: 'Pin', qty: 1, supplier: 'Sharma Spares', skip: true },
+    { partId: 'c', partNumber: 'C1', name: 'Seal kit', qty: 3, supplier: 'Gupta Hydraulics' },
+  ];
+  assert.deepEqual(tickedLines(sheet).map((line) => line.partId), ['a', 'c']);
+  assert.equal(commonSupplier(tickedLines(sheet)), '', 'two suppliers: one has to be chosen');
+  assert.equal(commonSupplier(sheet.filter((line) => line.partId !== 'c')), 'Sharma Spares');
+  const saved = readSavedSheet(JSON.stringify(sheet));
+  assert.equal(saved?.[1].skip, true, 'an unticked part stays unticked after leaving the page');
+  assert.equal(saved?.[0].skip, undefined);
 });
