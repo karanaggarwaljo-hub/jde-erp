@@ -90,6 +90,11 @@ export const anthropicProvider: AiProvider = {
       throw new AiProviderError('Claude ran out of room before finishing the answer.', 'empty', 'anthropic');
     }
 
+    // What this call used, in the server log (Vercel → Logs, search "[ai] anthropic"), so the
+    // token figures can be checked against the estimate per feature. Billing is on Anthropic's
+    // own Usage page; this only says which feature used what.
+    console.info(`[ai] anthropic ${request.schemaName ?? 'request'}: ${response.usage.input_tokens} in, ${response.usage.output_tokens} out${request.attachments?.length ? `, ${request.attachments.length} file(s)` : ''}`);
+
     const text = response.content
       .filter((block): block is Anthropic.TextBlock => block.type === 'text')
       .map((block) => block.text)

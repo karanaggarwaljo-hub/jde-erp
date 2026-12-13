@@ -191,7 +191,10 @@ function raceProviders<T>(
       const handle = launchAttempt<T>(provider, request);
       handles.push(handle);
 
-      if (hedge > 0 && index + 1 < providers.length) {
+      // A paid provider that leads (Claude) is never raced: when the next one is started alongside
+      // and answers first, the paid call is thrown away but still billed. It is given its whole
+      // timeout instead; if it fails or times out, the next provider starts at once (below).
+      if (hedge > 0 && index + 1 < providers.length && !provider.leads) {
         timers.push(
           setTimeout(() => {
             if (settled) return;

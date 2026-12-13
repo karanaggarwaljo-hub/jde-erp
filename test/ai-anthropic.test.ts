@@ -3,6 +3,7 @@ import test from 'node:test';
 import Anthropic from '@anthropic-ai/sdk';
 import { anthropicContent, anthropicFailureKind, anthropicProvider, anthropicReads, DEFAULT_ANTHROPIC_MODEL } from '../lib/ai/providers/anthropic';
 import { generateJson, registerProvider } from '../lib/ai/generate';
+import { markHealthy } from '../lib/ai/health';
 
 const SCHEMA = {
   type: 'object',
@@ -11,13 +12,14 @@ const SCHEMA = {
 };
 
 /** Stands in for Anthropic's server: records what was sent and answers like the Messages API. */
-function fakeAnthropic(answer: { text?: string; stop_reason?: string; status?: number }) {
+function fakeAnthropic(answer: { text?: string; stop_reason?: string; status?: number; delayMs?: number }) {
   const sent: Array<{ url: string; body: Record<string, unknown> }> = [];
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     if (!url.includes('anthropic.com')) return original(input, init);
     sent.push({ url, body: JSON.parse(String(init?.body ?? '{}')) });
+    if (answer.delayMs) await new Promise((resolve) => setTimeout(resolve, answer.delayMs));
     if (answer.status && answer.status >= 400) {
       return new Response(JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: 'slow down' } }), { status: answer.status, headers: { 'content-type': 'application/json' } });
     }
@@ -112,6 +114,35 @@ test('with a key, Claude answers first, even when the saved order leaves it out;
     assert.equal(result.data.supplier_name, 'from backup');
   } finally {
     broke.restore();
+    delete process.env.AI_PROVIDER_ORDER;
+    delete process.env.AI_HEDGE_MS;
+  }
+});
+
+/** Racing a paid call wastes it: if the free backup answered first, Claude's tokens were billed
+ *  for an answer nobody used. A slow but working Claude is waited for; a failing one is not. */
+test('a slow Claude answer is waited for rather than raced by a free provider', async () => {
+  process.env.ANTHROPIC_API_KEY = 'test-key';
+  // The out-of-credit test above leaves Claude resting for a few minutes; this one starts healthy.
+  markHealthy('anthropic');
+  delete process.env.GEMINI_API_KEY;
+  let backupCalls = 0;
+  registerProvider('free-racer', {
+    name: 'free-racer',
+    configured: () => true,
+    supports: () => true,
+    async generateJson() { backupCalls += 1; return { text: '{"supplier_name":"racer","items":[]}', model: 'free' }; },
+  });
+  process.env.AI_PROVIDER_ORDER = 'free-racer';
+  process.env.AI_HEDGE_MS = '20';
+  const slow = fakeAnthropic({ text: '{"supplier_name":"claude","items":[]}', delayMs: 200 });
+  try {
+    const result = await generateJson<{ supplier_name: string }>({ prompt: 'x', schema: SCHEMA });
+    assert.equal(result.provider, 'anthropic');
+    assert.equal(result.data.supplier_name, 'claude');
+    assert.equal(backupCalls, 0, 'the free provider was not started alongside the paid one');
+  } finally {
+    slow.restore();
     delete process.env.AI_PROVIDER_ORDER;
     delete process.env.AI_HEDGE_MS;
   }
