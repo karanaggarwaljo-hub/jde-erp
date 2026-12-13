@@ -15,6 +15,7 @@
     "electron:build": "next build && node scripts/copy-standalone-assets.js && electron-builder"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@google/genai": "^2.13.0",
     "@supabase/ssr": "0.12.4",
     "@supabase/supabase-js": "^2.110.8",
