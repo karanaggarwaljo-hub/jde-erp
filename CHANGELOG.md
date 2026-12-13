@@ -2,6 +2,23 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-13 — Claude Haiku as the main AI
+
+You asked to add Claude Haiku, so the AI stops failing when the free services run out.
+
+- The ERP can now use **Claude Haiku 5.5** (Anthropic). Once its key is added, it answers **first**
+  for everything: bill scans (photos and PDFs), part details, blog articles, report summaries and
+  advice. It is paid, so there is no daily free limit to run out.
+- The free services (Google Gemini, Groq, Cerebras, OpenRouter) stay as **backups**: if Claude is
+  busy or out of credit, the next one answers by itself. **Photos are still made by Google Gemini**
+  (Claude does not draw).
+- Rough cost at your usage: a few rupees a month for text and bill scans (about ₹0.11 a scan).
+- **To switch it on** (one time): create a key at console.anthropic.com (add a little credit under
+  Billing), then in Vercel → your ERP project → Settings → Environment Variables add
+  `ANTHROPIC_API_KEY` with that key, and redeploy. Until then everything works exactly as before.
+- If every service fails, the message now names Claude too, and says to top up its credit when
+  that is the reason.
+
 ## 2026-12-13 — What to Order: tick the parts to order
 
 You said you couldn't choose which items on What to Order to add and which not.

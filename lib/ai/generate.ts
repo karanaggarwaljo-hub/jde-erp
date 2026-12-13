@@ -1,5 +1,6 @@
 import { AiProviderError, AiUnavailableError, classifyError, cooldownMs, describeAttempts, shouldTryNextProvider, type AiFailureKind } from './errors';
 import { isAvailable, markHealthy, markUnavailable } from './health';
+import { anthropicProvider } from './providers/anthropic';
 import { geminiProvider } from './providers/gemini';
 import { groqProvider } from './providers/groq';
 import { cerebrasProvider } from './providers/cerebras';
@@ -7,6 +8,7 @@ import { openRouterProvider } from './providers/openrouter';
 import type { AiJsonRequest, AiPriority, AiProvider } from './types';
 
 const REGISTRY: Record<string, AiProvider> = {
+  anthropic: anthropicProvider,
   gemini: geminiProvider,
   groq: groqProvider,
   cerebras: cerebrasProvider,
@@ -27,8 +29,11 @@ export function registerProvider(name: string, provider: AiProvider): void {
 // longer take every AI feature down with it — which is what nearly happened when Google's quota
 // ran out and Groq was left carrying the whole app alone. It reads no images, so the gateway
 // skips it for invoice scans by itself (see its `supports`).
-const DEFAULT_ORDER = 'gemini,groq,cerebras,openrouter';
-const DEFAULT_FAST_ORDER = 'groq,cerebras,gemini,openrouter';
+//
+// Claude (anthropic) leads both when its key is set: it is the one paid provider, so it has no
+// daily allowance to run out of. Without a key it is skipped and the free ones work as before.
+const DEFAULT_ORDER = 'anthropic,gemini,groq,cerebras,openrouter';
+const DEFAULT_FAST_ORDER = 'anthropic,groq,cerebras,gemini,openrouter';
 
 /** Keep the primary provider on a short leash so a slow provider does not make the user wait
  * before the already-configured fallback gets a chance. Attachments genuinely take longer to
@@ -80,7 +85,10 @@ function orderedProviders(request: AiJsonRequest): AiProvider[] {
   // A backup-only provider (OpenRouter) is always on the end, even when an order set before it
   // existed (AI_PROVIDER_ORDER in the deployment's settings) leaves it out.
   const backups = Object.values(REGISTRY).filter((provider) => provider.backupOnly && !named.includes(provider));
-  return [...named.filter((provider) => !provider.backupOnly), ...named.filter((provider) => provider.backupOnly), ...backups];
+  // A paid provider that leads (Claude) goes first, named or not.
+  const leaders = Object.values(REGISTRY).filter((provider) => provider.leads);
+  const rest = named.filter((provider) => !provider.leads);
+  return [...leaders, ...rest.filter((provider) => !provider.backupOnly), ...rest.filter((provider) => provider.backupOnly), ...backups];
 }
 
 /** Which provider starts, when more than one could.
@@ -242,7 +250,7 @@ export async function generateJson<T>(request: AiJsonRequest): Promise<{ data: T
 
   if (eligible.length === 0) {
     throw new AiUnavailableError(
-      'No AI provider is configured for this feature. Add GEMINI_API_KEY, GROQ_API_KEY or CEREBRAS_API_KEY to .env.local and restart.',
+      'No AI provider is configured for this feature. Add ANTHROPIC_API_KEY, GEMINI_API_KEY, GROQ_API_KEY or CEREBRAS_API_KEY to the deployment settings and redeploy.',
       []
     );
   }
@@ -256,13 +264,15 @@ export async function generateJson<T>(request: AiJsonRequest): Promise<{ data: T
   // to the healthy list, so rotation can never hand the job to a provider already cooling down.
   // Backup-only providers stay out of the rotation and on the end, so they are asked only once the
   // others have been.
+  // A paid provider that leads stays first; only the free ones behind it share the work around.
   const candidates = [
-    ...rotateForFairShare(available.filter((provider) => !provider.backupOnly), {
+    ...available.filter((provider) => provider.leads),
+    ...rotateForFairShare(available.filter((provider) => !provider.backupOnly && !provider.leads), {
       priority: request.priority,
       rotate: process.env.AI_ROTATE !== 'off' && request.keepOrder !== true,
       pick: (count) => Math.floor(Math.random() * count),
     }),
-    ...available.filter((provider) => provider.backupOnly),
+    ...available.filter((provider) => provider.backupOnly && !provider.leads),
   ];
 
   const attempts: Attempt[] = [];

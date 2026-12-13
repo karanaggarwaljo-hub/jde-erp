@@ -107,6 +107,7 @@ export function cooldownMs(kind: AiFailureKind): number {
 /** What each service is called when the owner reads about it. Nobody outside the code calls it
  *  "gemini". An unknown key is passed through rather than dropped — a name is more use than a gap. */
 const PROVIDER_NAMES: Record<string, string> = {
+  anthropic: 'Claude',
   gemini: 'Google',
   groq: 'Groq',
   cerebras: 'Cerebras',
@@ -128,6 +129,12 @@ const KIND_REASONS: Record<AiFailureKind, string> = {
   unknown: 'failed for an unknown reason',
 };
 
+/** Claude is paid, not free: when it is out of usage the fix is topping up its credit. */
+function reasonFor(provider: string, kind: AiFailureKind): string {
+  if (provider.toLowerCase() === 'anthropic' && kind === 'quota') return 'is out of credit or busy (top up at console.anthropic.com)';
+  return KIND_REASONS[kind];
+}
+
 /**
  * One sentence naming what actually happened to each service.
  *
@@ -145,11 +152,11 @@ export function describeAttempts(attempts: { provider: string; kind: AiFailureKi
   }
   if (attempts.every((attempt) => attempt.kind === 'quota')) {
     return attempts.length === 1
-      ? `${providerLabel(attempts[0].provider)} has used up its free usage for now — please try again in a few minutes.`
+      ? `${providerLabel(attempts[0].provider)} ${reasonFor(attempts[0].provider, 'quota')} — please try again in a few minutes.`
       : 'Every AI service has used up its free usage for now — please try again in a few minutes.';
   }
   if (attempts.every((attempt) => attempt.kind === 'auth')) {
-    return 'None of the AI services accepted the key this ERP is using. Check GEMINI_API_KEY, GROQ_API_KEY and CEREBRAS_API_KEY.';
+    return 'None of the AI services accepted the key this ERP is using. Check ANTHROPIC_API_KEY, GEMINI_API_KEY, GROQ_API_KEY and CEREBRAS_API_KEY.';
   }
 
   // Mixed, or all of some other single kind: say which service did what, once each, in the order
@@ -160,7 +167,7 @@ export function describeAttempts(attempts: { provider: string; kind: AiFailureKi
     const label = providerLabel(attempt.provider);
     if (seen.has(label)) continue;
     seen.add(label);
-    parts.push(`${label} ${KIND_REASONS[attempt.kind]}`);
+    parts.push(`${label} ${reasonFor(attempt.provider, attempt.kind)}`);
   }
   return `No AI service could answer: ${parts.join(', ')}.`;
 }
