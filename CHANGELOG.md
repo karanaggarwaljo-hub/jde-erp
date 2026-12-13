@@ -2,6 +2,21 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-13 — Free GLM (Z.ai) added as an AI backup
+
+You asked for a free Chinese AI as good as Gemini. Zhipu's GLM "Flash" models on Z.ai are free and
+can read photos, so they are now a backup.
+
+- **What it does:** writes report summaries and advice with glm-4.7-flash, and reads supplier bill
+  **photos** with glm-4.6v-flash. It does not read PDF bills and does not make pictures; those stay
+  with Google Gemini.
+- **Where it sits:** after Gemini and Groq, before Cerebras. If Claude's key is added, Claude still
+  goes first.
+- **To switch it on:** make a key at z.ai (API keys), then in Vercel → jde-erp → Settings →
+  Environment Variables add `ZAI_API_KEY` with that key, and redeploy. Until then nothing changes.
+- **Good to know:** bills and figures sent to it go to Z.ai's servers (a Chinese company). The
+  free models take one request at a time, so when busy the ERP simply moves on to the next service.
+
 ## 2026-12-13 — AI: a service out of credit no longer slows every answer
 
 You asked whether all the AI services are working. Checked in Vercel on 13 December at about 9:50 PM:

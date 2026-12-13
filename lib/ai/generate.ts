@@ -5,6 +5,7 @@ import { geminiProvider } from './providers/gemini';
 import { groqProvider } from './providers/groq';
 import { cerebrasProvider } from './providers/cerebras';
 import { openRouterProvider } from './providers/openrouter';
+import { zaiProvider } from './providers/zai';
 import type { AiJsonRequest, AiPriority, AiProvider } from './types';
 
 const REGISTRY: Record<string, AiProvider> = {
@@ -12,6 +13,7 @@ const REGISTRY: Record<string, AiProvider> = {
   gemini: geminiProvider,
   groq: groqProvider,
   cerebras: cerebrasProvider,
+  zai: zaiProvider,
   openrouter: openRouterProvider,
 };
 
@@ -32,8 +34,11 @@ export function registerProvider(name: string, provider: AiProvider): void {
 //
 // Claude (anthropic) leads both when its key is set: it is the one paid provider, so it has no
 // daily allowance to run out of. Without a key it is skipped and the free ones work as before.
-const DEFAULT_ORDER = 'anthropic,gemini,groq,cerebras,openrouter';
-const DEFAULT_FAST_ORDER = 'anthropic,groq,cerebras,gemini,openrouter';
+//
+// Z.ai (GLM, free) comes after Groq and before Cerebras: it also reads bill photos, so it is a
+// second free reader when Google is busy (lib/ai/providers/zai.ts).
+const DEFAULT_ORDER = 'anthropic,gemini,groq,zai,cerebras,openrouter';
+const DEFAULT_FAST_ORDER = 'anthropic,groq,zai,cerebras,gemini,openrouter';
 
 /** Keep the primary provider on a short leash so a slow provider does not make the user wait
  * before the already-configured fallback gets a chance. Attachments genuinely take longer to
