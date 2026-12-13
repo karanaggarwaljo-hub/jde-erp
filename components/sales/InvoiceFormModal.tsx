@@ -24,16 +24,18 @@ import { PLACE_OF_SUPPLY_OPTIONS } from '@/lib/gst-supply';
 import { INVOICE_NUMBER_MAX } from '@/lib/invoice-number';
 import GstinCheck from '@/components/GstinCheck';
 import { gstStatusWarning } from '@/lib/gstin';
-import { useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
+import { useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import MoneyPicker from '@/components/money/MoneyPicker';
 import type { MoneyChoice } from '@/lib/money-book';
 import type { BillCreditCheck } from '@/lib/credit';
-import { Plus, Minus, X, AlertTriangle, Keyboard } from 'lucide-react';
+import { Plus, Minus, X, AlertTriangle, Keyboard, PackagePlus } from 'lucide-react';
 import { money, paise } from '@/lib/money';
 import { lineDiscountPercent, lineGross, lineNet, type Totals } from '@/lib/invoice-totals';
 import { addCustomLine, addPartToLines, lineWarnings, partsWithoutRate, type LastSold } from '@/lib/sale-entry';
 import { keepEnterInsideForm, SAVE_SHORTCUT_HINT } from '@/lib/form-keys';
 import PartPicker from '@/components/PartPicker';
+import QuickAddPart from '@/components/sales/QuickAddPart';
+import type { QuickPartInput } from '@/lib/quick-part';
 import {
   DRAFT_STATUS,
   type Customer,
@@ -86,6 +88,9 @@ export type InvoiceFormModalProps = {
   partOptions: PartOption[];
   /** Saves a customer's word for a part, offered after the part is found under it. */
   rememberPartName?: (part: PartOption, name: string) => Promise<void>;
+  /** Adds a part that is not in Stock yet and returns it, ready to go on the bill
+   *  (components/sales/QuickAddPart.tsx). Omitted hides "New part". */
+  quickAddPart?: (input: QuickPartInput) => Promise<PartOption>;
   /** Settings → Companies: whether customers' GST status is tracked, and so warned about. */
   tracksGstStatus?: boolean;
   customers: Customer[];
@@ -127,7 +132,7 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
     editingInvoice, setEditingInvoice, editingDraft, invoiceError, savingInvoice, savingDraft,
     selectedCustomer, creditSaleNeedsCustomer, partOptions, customers, placeOfSupply, halfGstPercent, supplyKind, localTax,
     placeOfSupplyCode, setPlaceOfSupplyChoice, dispatch, setDispatch, notice,
-    lastSold, setShowInvoiceModal, setShowAddCustomer, saveInvoice, saveDraftInvoice, rememberPartName, tracksGstStatus = true,
+    lastSold, setShowInvoiceModal, setShowAddCustomer, saveInvoice, saveDraftInvoice, rememberPartName, quickAddPart, tracksGstStatus = true,
   } = props;
   // Settings → Companies can switch customers' GST status off; then there is nothing to warn about.
   const gstWarning = tracksGstStatus ? gstStatusWarning(selectedCustomer) : null;
@@ -160,7 +165,22 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
     setLastAdded(description);
   };
 
+  // A part not in Stock yet: what was typed in the search box while the "new part" dialog is open,
+  // null while it is closed. Saved, the part goes on the bill like any other part.
+  const [quickAdd, setQuickAdd] = useState<string | null>(null);
+  const pickerBox = useRef<HTMLDivElement>(null);
+  // Back to the search box once the dialog has gone, ready for the next part.
+  const backToPicker = () => window.setTimeout(() => pickerBox.current?.querySelector('input')?.focus(), 0);
+  const closeQuickAdd = () => { setQuickAdd(null); backToPicker(); };
+  const saveQuickPart = async (input: QuickPartInput) => {
+    if (!quickAddPart) return;
+    const part = await quickAddPart(input);
+    handlePick(part);
+    closeQuickAdd();
+  };
+
   return (
+    <>
     <div className="modal-overlay"><div className="modal-box" style={{ maxWidth: '920px' }} role="dialog" aria-modal="true" aria-labelledby="invoice-modal-title">
       <form onSubmit={saveInvoice} onKeyDown={(event) => keepEnterInsideForm(event, canSubmit)}>
         <div className="modal-header">
@@ -228,24 +248,34 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
 
           <div className="table-wrap">
             <div className="tbl-toolbar" style={{ display: 'block' }}>
-              <div className="tbl-toolbar-title" style={{ marginBottom: '8px' }}>
-                <strong>Line items</strong>
-                <small>
-                  {selectedCustomer
-                    ? `Rates fill in from the catalogue — what ${selectedCustomer.name} paid last time is shown beside each part`
-                    : 'Rates fill in from the catalogue sale price'}
-                </small>
+              <div className="flex items-center gap-2" style={{ marginBottom: '8px', flexWrap: 'wrap' }}>
+                <div className="tbl-toolbar-title" style={{ flex: '1 1 260px' }}>
+                  <strong>Line items</strong>
+                  <small>
+                    {selectedCustomer
+                      ? `Rates fill in from the catalogue — what ${selectedCustomer.name} paid last time is shown beside each part`
+                      : 'Rates fill in from the catalogue sale price'}
+                  </small>
+                </div>
+                {quickAddPart && (
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={savingInvoice || savingDraft} onClick={() => setQuickAdd('')}>
+                    <PackagePlus size={14} aria-hidden="true" /> New part
+                  </button>
+                )}
               </div>
-              {partOptions.length > 0 ? (
-                <PartPicker
-                  parts={partOptions}
-                  onPick={handlePick}
-                  onCustom={handleCustom}
-                  onRememberName={rememberPartName}
-                  lastTraded={lastSold}
-                  disabled={savingInvoice || savingDraft}
-                  autoFocus
-                />
+              {partOptions.length > 0 || quickAddPart ? (
+                <div ref={pickerBox}>
+                  <PartPicker
+                    parts={partOptions}
+                    onPick={handlePick}
+                    onCustom={handleCustom}
+                    onCreate={quickAddPart ? setQuickAdd : undefined}
+                    onRememberName={rememberPartName}
+                    lastTraded={lastSold}
+                    disabled={savingInvoice || savingDraft}
+                    autoFocus
+                  />
+                </div>
               ) : (
                 <span className="text-muted text-sm">Add parts in Stock before creating an invoice.</span>
               )}
@@ -394,7 +424,9 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
                   {lines.length === 0 && (
                     <tr><td colSpan={7}><div className="empty-state" style={{ padding: '28px 20px' }}>
                       <p className="empty-state-title">{partOptions.length === 0 ? 'No parts to sell yet' : 'Nothing on this invoice yet'}</p>
-                      <p className="empty-state-desc">{partOptions.length === 0 ? 'Add parts in Stock before creating an invoice.' : 'Scan a barcode or type a part number in the box above, then press Enter.'}</p>
+                      <p className="empty-state-desc">{partOptions.length === 0
+                        ? (quickAddPart ? 'Press New part above to add the part you are selling.' : 'Add parts in Stock before creating an invoice.')
+                        : `Scan a barcode or type a part number in the box above, then press Enter.${quickAddPart ? ' Not in Stock yet? Press New part.' : ''}`}</p>
                     </div></td></tr>
                   )}
                 </tbody>
@@ -624,5 +656,16 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
         </div>
       </form>
     </div></div>
+    {/* Outside the bill's <form>, so its own Enter and Ctrl+Enter never reach the bill. */}
+    {quickAdd !== null && quickAddPart && (
+      <QuickAddPart
+        typed={quickAdd}
+        existing={partOptions}
+        categories={[...new Set(partOptions.map((part) => (part.category ?? '').trim()).filter(Boolean))].sort()}
+        onSave={saveQuickPart}
+        onClose={closeQuickAdd}
+      />
+    )}
+    </>
   );
 }
