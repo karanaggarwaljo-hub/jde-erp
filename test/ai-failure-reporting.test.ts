@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  AiProviderError, classifyStatus, cooldownMs, describeAttempts, providerLabel,
+  AiProviderError, classifyOpenAiCompatibleFailure, classifyStatus, cooldownMs, describeAttempts, providerLabel,
   shouldTryNextProvider, type AiFailureKind,
 } from '../lib/ai/errors';
 import { generateJson, registerProvider } from '../lib/ai/generate';
@@ -23,6 +23,14 @@ test('a request we genuinely built wrong still stops the chain', () => {
   assert.equal(classifyStatus(400), 'bad_request');
   assert.equal(classifyStatus(422), 'bad_request');
   assert.equal(shouldTryNextProvider('bad_request'), false);
+});
+
+test('an account out of credit is set aside like one out of free usage', () => {
+  // Cerebras answered 402 "Payment required" on every request and, read as unknown, was never
+  // set aside (December 2026).
+  assert.equal(classifyStatus(402), 'quota');
+  assert.equal(classifyOpenAiCompatibleFailure(402, '{"message":"Payment required to access this resource. Visit your billing tab.","code":"payment_required"}'), 'quota');
+  assert.ok(cooldownMs(classifyStatus(402)) > 0);
 });
 
 test('the other statuses keep their meaning', () => {
