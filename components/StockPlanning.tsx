@@ -26,7 +26,7 @@ import {
   commonSupplier,
   tickedLines,
   COVER_CHOICES,
-  readSavedSheet,
+  startingSheet,
   sheetSuppliers,
   sheetText,
   suggestedLines,
@@ -45,7 +45,9 @@ export type PurchaseDraft = { companyId: string; supplier: string; lines: Array<
 const rupees = (value: number) => `₹${Math.round(value).toLocaleString('en-IN')}`;
 const COVER_KEY = 'jde-requirement-cover-days';
 const DEAD_KEY = 'jde-stock-planning-dead-days';
-const sheetKey = (companyId: string) => `jde-requirement-sheet:${companyId}`;
+const sheetKey = (companyId: string) => `jde-requirement-sheet-v2:${companyId}`;
+// The key an untouched sheet's auto-filled list was kept under before the sheet started empty.
+const olderSheetKey = (companyId: string) => `jde-requirement-sheet:${companyId}`;
 const DEAD_CHOICES = [{ days: 60, label: '2 months' }, { days: 90, label: '3 months' }, { days: 180, label: '6 months' }];
 const ALL = '__all__';
 
@@ -71,8 +73,8 @@ const PRINT_CSS = `
 
 /**
  * Stock Planning: the requirement sheet — what to order, how many and from whom — in one list that
- * starts filled with what is running low and can be added to, changed and printed, sent as a
- * message, or turned into a purchase (lib/requirement-sheet.ts). And what is not selling, with the
+ * starts empty and holds the parts the owner adds (or "Add what is running low"), and can be
+ * changed and printed, sent as a message, or turned into a purchase (lib/requirement-sheet.ts). And what is not selling, with the
  * money tied up in it.
  */
 export default function StockPlanning() {
@@ -128,18 +130,27 @@ export default function StockPlanning() {
   // Everything the suggestions are worked out from, so the first sheet is not filled from half the data.
   const loading = productsLoading || invoicesLoading || itemsLoading || batchesLoading || purchasesLoading;
 
-  // The sheet is kept in this browser between visits, per company. Until it is first changed it is
-  // simply what is running low, worked out live, so it can never be filled from half-loaded data.
+  // The sheet is kept in this browser between visits, per company. It starts empty: only the parts
+  // the owner adds are on it (lib/requirement-sheet.ts startingSheet, which also carries over the
+  // ticked parts of a sheet kept before it started empty).
   const companyId = activeCompany?.id ?? null;
   useEffect(() => {
     if (!companyId) return;
-    let saved: SheetLine[] | null = null;
-    try { saved = readSavedSheet(localStorage.getItem(sheetKey(companyId))); } catch { /* none */ }
-    const timer = setTimeout(() => setLines(saved), 0);
+    let start: SheetLine[] = [];
+    try {
+      const saved = localStorage.getItem(sheetKey(companyId));
+      const older = localStorage.getItem(olderSheetKey(companyId));
+      start = startingSheet(saved, older);
+      if (saved === null && older !== null) {
+        localStorage.setItem(sheetKey(companyId), JSON.stringify(start));
+        localStorage.removeItem(olderSheetKey(companyId));
+      }
+    } catch { /* private window: an empty sheet */ }
+    const timer = setTimeout(() => setLines(start), 0);
     return () => clearTimeout(timer);
   }, [companyId]);
 
-  const sheet = useMemo(() => lines ?? suggestions, [lines, suggestions]);
+  const sheet = useMemo(() => lines ?? [], [lines]);
   const change = (next: SheetLine[]) => {
     setLines(next);
     setNotice('');
@@ -280,10 +291,10 @@ export default function StockPlanning() {
             {shown.length === 0 ? (
               <div className="empty-state">
                 <div className="empty-state-icon"><ClipboardList size={22} /></div>
-                <p className="empty-state-title">The sheet is empty</p>
+                <p className="empty-state-title">Nothing on the list yet</p>
                 <p className="empty-state-desc">
-                  Add parts with the box above{suggestions.length > 0 ? ', or press "Add what is running low"' : ''}.
-                  {suggestions.length === 0 && ' Nothing is running low right now.'}
+                  Type a part name or number in the box above to add what you want to order.
+                  {suggestions.length > 0 ? ` To see the ${suggestions.length} part${suggestions.length === 1 ? '' : 's'} out of stock or running low, press "Add what is running low".` : ' Nothing is running low right now.'}
                 </p>
               </div>
             ) : (
