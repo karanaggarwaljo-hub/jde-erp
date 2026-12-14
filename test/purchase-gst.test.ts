@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  billGstTotals, billTotalCheck, cleanGstPercent, costWithGst, lineGst, lineGstPercent, purchaseGstRate, scannedBillGst, withGstCosts,
+  billGstTotals, billTotalCheck, cleanDiscountPercent, cleanGstPercent, costWithGst, lineGst, lineGstPercent, purchaseGstRate, scannedBillGst, scannedLineDiscount, withGstCosts,
 } from '../lib/purchase-gst';
 
 /** The owner: "when I scan a bill it does not add the GST in the price of the items" (December 2026).
@@ -37,7 +37,7 @@ test('the bill total is the items plus their GST, and skipped items are left out
   assert.equal(totals.beforeGst, 12305.09);
   assert.equal(Math.round((totals.beforeGst + totals.gst) * 100) / 100, totals.total);
   const inclusive = billGstTotals([{ quantity: 2, unit_price: 1180 }], inclusive18);
-  assert.deepEqual(inclusive, { beforeGst: 2000, gst: 360, total: 2360 });
+  assert.deepEqual([inclusive.beforeGst, inclusive.gst, inclusive.total], [2000, 360, 2360]);
 });
 
 test('each line goes into stock at its cost with GST', () => {
@@ -74,4 +74,39 @@ test('the total is checked against the bill, allowing for round-off', () => {
   assert.deepEqual(billTotalCheck(14519.4, 14520), { matches: true, difference: 0.6 });
   assert.deepEqual(billTotalCheck(12305.09, 14520), { matches: false, difference: 2214.91 }, 'GST missing');
   assert.deepEqual(billTotalCheck(14800, 14520), { matches: false, difference: -280 });
+});
+
+/** "It does not read the bill discount, and the final amount on the bill and on the ERP were
+ *  completely different" (December 2026). */
+test('a line discount comes off the rate before GST is added', () => {
+  const lines = [{ quantity: 2, unit_price: 7300, discount_percent: 10 }];
+  assert.equal(withGstCosts(lines, before18)[0].unit_price, 7752.6, '7300 − 10% = 6570, + 18% = 7752.60');
+  const totals = billGstTotals(lines, before18);
+  assert.deepEqual([totals.gross, totals.lineDiscount, totals.beforeGst, totals.gst, totals.total], [14600, 1460, 13140, 2365.2, 15505.2]);
+});
+
+test('a discount on the whole bill, and freight, are shared over the lines by value', () => {
+  const lines = [{ quantity: 2, unit_price: 7300 }, { quantity: 2, unit_price: 9500 }];
+  const bill = { ...before18, discount: 3360, charges: 0 }; // 10% of 33,600 off the whole bill
+  const costed = withGstCosts(lines, bill);
+  assert.deepEqual(costed.map((line) => line.unit_price), [7752.6, 10089]);
+  const totals = billGstTotals(lines, bill);
+  assert.deepEqual([totals.gross, totals.billDiscount, totals.beforeGst, totals.gst, totals.total], [33600, 3360, 30240, 5443.2, 35683.2]);
+  const freight = billGstTotals([{ quantity: 1, unit_price: 1000 }], { ...before18, charges: 100 });
+  assert.deepEqual([freight.charges, freight.beforeGst, freight.gst, freight.total], [100, 1100, 198, 1298]);
+});
+
+test('a discount printed as an amount, not a percent, is still found', () => {
+  assert.equal(scannedLineDiscount({ quantity: 2, unit_price: 7300, discount_percent: 10 }), 10);
+  assert.equal(scannedLineDiscount({ quantity: 2, unit_price: 7300, discount_percent: null, line_amount: 13140 }), 10);
+  assert.equal(scannedLineDiscount({ quantity: 2, unit_price: 7300, discount_percent: null, line_amount: 14600 }), null, 'amount is quantity × rate: no discount');
+  assert.equal(scannedLineDiscount({ quantity: 2, unit_price: 7300, line_amount: null }), null);
+  assert.equal(cleanDiscountPercent('12.5%'), 12.5);
+  assert.equal(cleanDiscountPercent(0), null);
+  assert.equal(cleanDiscountPercent(100), null);
+});
+
+test('the scan’s whole-bill discount and charges are kept', () => {
+  assert.deepEqual(scannedBillGst({ bill_gst_percent: 18, prices_include_gst: false, bill_discount: 3360, other_charges: 250 }), { percent: 18, pricesInclude: false, discount: 3360, charges: 250 });
+  assert.deepEqual(scannedBillGst({ bill_gst_percent: 18, bill_discount: null, other_charges: -5 }), before18);
 });

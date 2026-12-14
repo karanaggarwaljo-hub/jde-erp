@@ -26,7 +26,7 @@ import { cleanScannedEmail, cleanScannedPhone, contactFills } from '@/lib/suppli
 import { cleanHsnCode } from '@/lib/hsn';
 import { matchImportedLine, normalizeImportText, planFieldUpdates, rememberedNamesFor, supplierNameKey, type MatchableProduct, type RememberedNames } from '@/lib/import-matching';
 import { savePurchase, receivePurchaseStock, recordPurchasePayment } from '@/lib/client-purchases';
-import { billGstTotals, cleanGstPercent, purchaseGstRate, scannedBillGst, withGstCosts } from '@/lib/purchase-gst';
+import { billGstTotals, cleanGstPercent, purchaseGstRate, scannedBillGst, scannedLineDiscount, withGstCosts } from '@/lib/purchase-gst';
 import { buildLastPaidIndex, partLabeler } from '@/lib/purchase-entry';
 import { brandKey, hasNumber } from '@/lib/part-numbers';
 import { getReturnablePurchaseItems, recordPurchaseReturn } from '@/lib/client-purchase-returns';
@@ -698,10 +698,10 @@ export default function PurchasesPage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ base64, mimeType, fileHash, fileName: file.name, companyId: activeCompany?.id }),
         });
-        const data = (await parseJsonOrThrow(res, 'Failed to scan document.')) as { items?: unknown; supplier_name?: string; supplier_gstin?: string; supplier_phone?: string; supplier_email?: string; supplier_invoice_no?: string; bill_gst_percent?: unknown; prices_include_gst?: unknown; bill_total?: unknown };
+        const data = (await parseJsonOrThrow(res, 'Failed to scan document.')) as { items?: unknown; supplier_name?: string; supplier_gstin?: string; supplier_phone?: string; supplier_email?: string; supplier_invoice_no?: string; bill_gst_percent?: unknown; prices_include_gst?: unknown; bill_total?: unknown; bill_discount?: unknown; other_charges?: unknown };
 
         // HSN codes as digits only ("8431.49.90" → 84314990), so they are saved the way GST wants.
-        const items: ImportedLine[] = Array.isArray(data.items) ? (data.items as ImportedLine[]).map((line) => ({ ...line, hsn_code: cleanHsnCode(line.hsn_code), gst_percent: cleanGstPercent(line.gst_percent) })) : [];
+        const items: ImportedLine[] = Array.isArray(data.items) ? (data.items as ImportedLine[]).map((line) => ({ ...line, hsn_code: cleanHsnCode(line.hsn_code), gst_percent: cleanGstPercent(line.gst_percent), discount_percent: scannedLineDiscount(line) })) : [];
         const printedTotal = Number(data.bill_total);
         if (items.length === 0) {
           throw new Error('No line items could be read from this document.');

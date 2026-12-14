@@ -2,6 +2,19 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-14 — Scanned bills read discounts and freight
+
+You found that a scanned bill's discount was not read, so the ERP's total was quite different from
+the bill's.
+
+- The scan now reads **each item's discount** (Disc %, or a lower amount printed for the line), a
+  **discount on the whole bill** (cash or trade discount), and **freight or other charges**.
+- Each part's cost in Stock is its rate less its discount, less its share of the bill discount,
+  plus its share of freight, plus GST. So the purchase total matches the bill.
+- On the review screen: a **Disc %** box on every item, and **Discount on the whole bill** and
+  **Freight / other charges** boxes above the items. Under the items: Items, Discount, Freight,
+  Before GST, GST and Total, with **"✓ Matches the bill's total"** or how much it differs.
+
 ## 2026-12-14 — What to Order starts empty
 
 You asked for the What to Order list to be empty, with only the parts you add on it.
