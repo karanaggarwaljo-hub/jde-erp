@@ -20,12 +20,52 @@ import { round2 } from '@/lib/money';
 /** The usual GST rates, offered on the review screen. */
 export const GST_RATES = [0, 5, 12, 18, 28] as const;
 
-/** How GST applies to one bill: its rate, and whether the item rates printed on it include it. */
-export type BillGst = { percent: number; pricesInclude: boolean };
+/** How a bill is priced: its GST rate, whether the item rates printed on it include GST, and any
+ *  discount taken off the whole bill and freight or other charges added to it (₹, before GST).
+ *
+ *  The owner (December 2026): "it does not read the bill discount, and the final amount on the bill
+ *  and the amount shown on the ERP were completely different". Discounts on a line (Disc %) and on
+ *  the whole bill, and freight, all change what each part really cost. */
+export type BillGst = { percent: number; pricesInclude: boolean; discount?: number; charges?: number };
 
-/** A bill line as far as GST is concerned. `gst_percent` is the line's own rate, when the bill
- *  prints one per line; otherwise the bill's rate applies. */
-export type GstLine = { quantity: number; unit_price: number; gst_percent?: number | null; skip?: boolean };
+/** A bill line as far as its cost is concerned. `gst_percent` is the line's own rate, when the bill
+ *  prints one per line; otherwise the bill's rate applies. `discount_percent` is the line's own
+ *  discount (Disc %). */
+export type GstLine = { quantity: number; unit_price: number; gst_percent?: number | null; discount_percent?: number | null; skip?: boolean };
+
+/** A discount percent read off a bill, or null when it is not one (0 up to, not including, 100). */
+export function cleanDiscountPercent(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(String(value).replace(/%/g, '').trim());
+  return Number.isFinite(number) && number > 0 && number < 100 ? round2(number) : null;
+}
+
+/** A line's discount percent: as printed, or worked out from its printed amount when that is less
+ *  than quantity × rate (a discount shown as an amount, not a percent). */
+export function scannedLineDiscount(line: { quantity?: unknown; unit_price?: unknown; discount_percent?: unknown; line_amount?: unknown }): number | null {
+  const printed = cleanDiscountPercent(line.discount_percent);
+  if (printed !== null) return printed;
+  const gross = (Number(line.quantity) || 0) * (Number(line.unit_price) || 0);
+  const amount = Number(line.line_amount);
+  if (gross <= 0 || !Number.isFinite(amount) || amount <= 0 || amount >= gross - 0.5) return null;
+  return cleanDiscountPercent((1 - amount / gross) * 100);
+}
+
+/** A rupee amount off or on the whole bill, never negative. */
+const rupees = (value: unknown) => Math.max(0, Number(value) || 0);
+
+/** One unit's rate after its own discount. */
+function netRate(line: GstLine): number {
+  return (Number(line.unit_price) || 0) * (1 - (cleanDiscountPercent(line.discount_percent) ?? 0) / 100);
+}
+
+/** What the whole-bill discount and charges do to every line, as one multiplier on the lines'
+ *  value: they are shared out in proportion to it, as a discount on the bill is. */
+function billFactor(lines: readonly GstLine[], bill: BillGst): number {
+  const value = lines.reduce((sum, line) => sum + (line.skip ? 0 : (Number(line.quantity) || 0) * netRate(line)), 0);
+  if (value <= 0) return 1;
+  return Math.max(0, (value - rupees(bill.discount) + rupees(bill.charges)) / value);
+}
 
 /** A GST rate read off a bill, or null when it is not one (0 to 40 per cent). */
 export function cleanGstPercent(value: unknown): number | null {
@@ -39,36 +79,67 @@ export function lineGstPercent(line: GstLine, bill: BillGst): number {
   return cleanGstPercent(line.gst_percent) ?? bill.percent;
 }
 
-/** One unit's cost with GST: the rate on the bill with its GST added, or as printed when the bill's
- *  rates already include GST. */
-export function costWithGst(line: GstLine, bill: BillGst): number {
-  const price = Number(line.unit_price) || 0;
+/** One unit's cost with GST: the rate on the bill less its discount, its share of the whole-bill
+ *  discount and charges (`factor`, from billFactor), with its GST added — or as it stands when the
+ *  bill's rates already include GST. */
+export function costWithGst(line: GstLine, bill: BillGst, factor = 1): number {
+  const price = netRate(line) * factor;
   return bill.pricesInclude ? round2(price) : round2(price * (1 + lineGstPercent(line, bill) / 100));
 }
 
 /** The GST inside one line's amount. */
-export function lineGst(line: GstLine, bill: BillGst): number {
+export function lineGst(line: GstLine, bill: BillGst, factor = 1): number {
   const rate = lineGstPercent(line, bill);
-  const amount = (Number(line.quantity) || 0) * (Number(line.unit_price) || 0);
+  const amount = (Number(line.quantity) || 0) * netRate(line) * factor;
   return round2(bill.pricesInclude ? amount - amount / (1 + rate / 100) : amount * (rate / 100));
 }
 
-/** The lines with each unit price replaced by its cost with GST: what is compared with a part's
- *  cost, put into stock, and added up as the purchase total. */
+/** The lines with each unit price replaced by its cost with GST, after every discount and charge:
+ *  what is compared with a part's cost, put into stock, and added up as the purchase total. */
 export function withGstCosts<T extends GstLine>(lines: readonly T[], bill: BillGst): T[] {
-  return lines.map((line) => ({ ...line, unit_price: costWithGst(line, bill) }));
+  const factor = billFactor(lines, bill);
+  return lines.map((line) => ({ ...line, unit_price: costWithGst(line, bill, factor) }));
 }
 
-/** A bill's totals over the lines being added: before GST, the GST, and the total with GST. */
-export function billGstTotals(lines: readonly GstLine[], bill: BillGst): { beforeGst: number; gst: number; total: number } {
+export type BillTotals = {
+  /** Quantity × rate as printed, before any discount. */
+  gross: number;
+  /** Taken off by the lines' own discounts. */
+  lineDiscount: number;
+  /** Taken off the whole bill. */
+  billDiscount: number;
+  /** Freight and other charges added. */
+  charges: number;
+  beforeGst: number;
+  gst: number;
+  total: number;
+};
+
+/** A bill's totals over the lines being added, from the rates printed to the total with GST. */
+export function billGstTotals(lines: readonly GstLine[], bill: BillGst): BillTotals {
+  const factor = billFactor(lines, bill);
+  let gross = 0;
+  let net = 0;
   let total = 0;
   let gst = 0;
   for (const line of lines) {
     if (line.skip) continue;
-    total += (Number(line.quantity) || 0) * costWithGst(line, bill);
-    gst += lineGst(line, bill);
+    const quantity = Number(line.quantity) || 0;
+    gross += quantity * (Number(line.unit_price) || 0);
+    net += quantity * netRate(line);
+    total += quantity * costWithGst(line, bill, factor);
+    gst += lineGst(line, bill, factor);
   }
-  return { beforeGst: round2(total - gst), gst: round2(gst), total: round2(total) };
+  const anyLine = lines.some((line) => !line.skip && (Number(line.quantity) || 0) * netRate(line) > 0);
+  return {
+    gross: round2(gross),
+    lineDiscount: round2(gross - net),
+    billDiscount: anyLine ? round2(rupees(bill.discount)) : 0,
+    charges: anyLine ? round2(rupees(bill.charges)) : 0,
+    beforeGst: round2(total - gst),
+    gst: round2(gst),
+    total: round2(total),
+  };
 }
 
 /** The single rate a purchase is recorded at, or null when its lines use different rates. */
@@ -79,12 +150,14 @@ export function purchaseGstRate(lines: readonly GstLine[], bill: BillGst): numbe
 
 /** What a scan says about GST, with a sensible default when it says nothing: a bill from a supplier
  *  with a GSTIN usually adds 18% on top (most machine parts), and one without a GSTIN charges no GST. */
-export function scannedBillGst(scan: { bill_gst_percent?: unknown; prices_include_gst?: unknown; supplier_gstin?: unknown; items?: Array<{ gst_percent?: unknown }> }): BillGst {
+export function scannedBillGst(scan: { bill_gst_percent?: unknown; prices_include_gst?: unknown; supplier_gstin?: unknown; bill_discount?: unknown; other_charges?: unknown; items?: Array<{ gst_percent?: unknown }> }): BillGst {
   const lineRates = (scan.items ?? []).map((item) => cleanGstPercent(item.gst_percent)).filter((rate): rate is number => rate !== null);
   const commonLineRate = lineRates.length > 0 && lineRates.every((rate) => rate === lineRates[0]) ? lineRates[0] : null;
   const hasGstin = typeof scan.supplier_gstin === 'string' && scan.supplier_gstin.trim().length >= 15;
   const percent = cleanGstPercent(scan.bill_gst_percent) ?? commonLineRate ?? (hasGstin ? 18 : 0);
-  return { percent, pricesInclude: scan.prices_include_gst === true };
+  const discount = round2(rupees(scan.bill_discount));
+  const charges = round2(rupees(scan.other_charges));
+  return { percent, pricesInclude: scan.prices_include_gst === true, ...(discount ? { discount } : {}), ...(charges ? { charges } : {}) };
 }
 
 /** How the total worked out here compares with the total printed on the bill: null when the bill's

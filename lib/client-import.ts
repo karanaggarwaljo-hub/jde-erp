@@ -15,6 +15,10 @@ export type ImportedLine = {
   hsn_code?: string | null;
   /** This line's own GST rate, when the bill prints one per line (lib/purchase-gst.ts). */
   gst_percent?: number | null;
+  /** This line's own discount percent (Disc %), taken off its rate before GST. */
+  discount_percent?: number | null;
+  /** The line's amount as the bill prints it, read by the scan to find a discount shown in rupees. */
+  line_amount?: number | null;
   /** Left off this purchase on the review screen (the owner unticked it): not recorded, not
    *  counted in the total, and not checked. */
   skip?: boolean;

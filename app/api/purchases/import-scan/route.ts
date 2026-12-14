@@ -34,6 +34,10 @@ const SCAN_JSON_SCHEMA = {
     bill_gst_percent: { ...NULLABLE_NUMBER, description: 'The total GST rate charged on the whole bill as a percent, when one rate applies to every item: CGST + SGST added together (9% + 9% = 18), or the IGST rate. Null if the bill shows no GST, or different rates for different items.' },
     prices_include_gst: { anyOf: [{ type: 'boolean' }, { type: 'null' }], description: 'false when GST is added on top of the item amounts (the bill shows a taxable value, then CGST/SGST or IGST added below it). true when the item rates printed already include GST (the bill says rates are inclusive of tax, and no GST is added on top). Null if it cannot be told.' },
     bill_total: { ...NULLABLE_NUMBER, description: 'The grand total payable printed on the bill, after GST and any round-off, as a plain number. Null if not legible.' },
+    // Discounts and charges change what each part really cost (the owner, December 2026: "it does
+    // not read the bill discount, and the final amount was completely different").
+    bill_discount: { ...NULLABLE_NUMBER, description: 'A discount taken off the whole bill, in rupees, before GST: Cash Discount, Trade Discount, Special Discount, Less, Disc. If it is printed as a percent of the bill, work out the rupee amount. Do not repeat the discounts already shown on the item lines. Null if there is none.' },
+    other_charges: { ...NULLABLE_NUMBER, description: 'Freight, cartage, transport, packing, forwarding or other charges added to the bill before GST, in rupees, added together. Not GST, not round-off. Null if there are none.' },
     items: {
       type: 'array',
       description: 'Only the actual line items being ordered/billed. Never include letterhead text, terms and conditions, bank details, or signatures.',
@@ -45,6 +49,8 @@ const SCAN_JSON_SCHEMA = {
           quantity: { type: 'number' },
           unit_price: { type: 'number', description: 'The rate for one unit exactly as printed in the item’s rate column (usually before GST). Not the line amount.' },
           gst_percent: { ...NULLABLE_NUMBER, description: 'This line’s own total GST rate as a percent, when the bill prints one per line (CGST + SGST added together, or IGST), e.g. 18. Null if the line shows no rate of its own.' },
+          discount_percent: { ...NULLABLE_NUMBER, description: 'This line’s own discount as a percent, from its Disc %, Dis%, Less % or Discount column (e.g. 10). If the line shows a discount in rupees instead, give it as a percent of quantity × rate. Null if the line has no discount.' },
+          line_amount: { ...NULLABLE_NUMBER, description: 'This line’s amount as printed in its Amount / Taxable Value column (after its own discount, before GST). Null if not printed.' },
           // These identify the part far more reliably than its description does: two suppliers
           // will write the same physical part under different names, but the number stays put.
           part_number: { ...NULLABLE_STRING, description: 'The supplier’s part/catalogue/item code for this line, as printed — often in its own column headed Part No, Item Code, Cat No, or printed alongside the description. Null if the document does not show one for this line.' },
@@ -55,11 +61,11 @@ const SCAN_JSON_SCHEMA = {
           // code is every line's.
           hsn_code: { ...NULLABLE_STRING, description: 'The HSN/SAC code for this line, digits only (e.g. 84314990). Read it from the line’s own HSN/SAC column. If the lines carry none but the bill’s HSN/SAC-wise tax summary shows exactly one HSN code for the whole bill, use that code for every line. Null if it cannot be told which code belongs to this line.' },
         },
-        required: ['description', 'quantity', 'unit_price', 'gst_percent', 'part_number', 'oem_number', 'brand', 'hsn_code'],
+        required: ['description', 'quantity', 'unit_price', 'gst_percent', 'discount_percent', 'line_amount', 'part_number', 'oem_number', 'brand', 'hsn_code'],
       },
     },
   },
-  required: ['supplier_name', 'supplier_gstin', 'supplier_phone', 'supplier_email', 'supplier_invoice_no', 'po_date', 'expected_delivery', 'bill_gst_percent', 'prices_include_gst', 'bill_total', 'items'],
+  required: ['supplier_name', 'supplier_gstin', 'supplier_phone', 'supplier_email', 'supplier_invoice_no', 'po_date', 'expected_delivery', 'bill_gst_percent', 'prices_include_gst', 'bill_total', 'bill_discount', 'other_charges', 'items'],
 };
 
 const SYSTEM_PROMPT =
@@ -67,7 +73,7 @@ const SYSTEM_PROMPT =
   'parts trading ERP. Extract ONLY what is clearly legible and relevant: the supplier name, the supplier’s own GSTIN (not ' +
   'the buyer’s), the supplier’s own phone number and email from their letterhead or footer (not the buyer’s), the order/invoice date, the expected delivery date if stated, and the line items actually being ordered ' +
   'or billed (description, quantity, unit price as printed in the rate column). Also read the GST: the rate charged (CGST + SGST added together, or IGST), whether the item rates ' +
-  'already include GST or GST is added on top of them, and the grand total payable. For every line item also capture the part/item code, OEM number, brand and ' +
+  'already include GST or GST is added on top of them, every discount (each line’s Disc %, and any discount on the whole bill), freight or other charges, and the grand total payable. For every line item also capture the part/item code, OEM number, brand and ' +
   'HSN code when the document actually prints them (HSN codes are also often in an HSN/SAC-wise tax summary near the totals) — these are what let the ERP recognise a part it already stocks even when ' +
   'this supplier names it differently, so read the line’s own columns carefully. Never guess one: a wrong part number is far ' +
   'worse than a null. Apart from the supplier’s name, GSTIN, phone and email, do not extract or fabricate letterhead boilerplate, terms and conditions, ' +
