@@ -26,7 +26,16 @@ export const GST_RATES = [0, 5, 12, 18, 28] as const;
  *  The owner (December 2026): "it does not read the bill discount, and the final amount on the bill
  *  and the amount shown on the ERP were completely different". Discounts on a line (Disc %) and on
  *  the whole bill, and freight, all change what each part really cost. */
-export type BillGst = { percent: number; pricesInclude: boolean; discount?: number; charges?: number };
+export type BillGst = {
+  percent: number;
+  pricesInclude: boolean;
+  discount?: number;
+  charges?: number;
+  /** Freight not on this bill, paid separately (to a transporter, say), in ₹. The owner asked for it
+   *  to be entered by hand and shared over the items by their value (December 2026). It goes into
+   *  the parts' cost, but not into what is owed to this supplier, and carries no GST here. */
+  separateFreight?: number;
+};
 
 /** A bill line as far as its cost is concerned. `gst_percent` is the line's own rate, when the bill
  *  prints one per line; otherwise the bill's rate applies. `discount_percent` is the line's own
@@ -94,11 +103,27 @@ export function lineGst(line: GstLine, bill: BillGst, factor = 1): number {
   return round2(bill.pricesInclude ? amount - amount / (1 + rate / 100) : amount * (rate / 100));
 }
 
-/** The lines with each unit price replaced by its cost with GST, after every discount and charge:
- *  what is compared with a part's cost, put into stock, and added up as the purchase total. */
+/** Freight paid separately, per rupee of the items' value (after discounts, before GST): each line
+ *  gets its share by its value. */
+function freightPerRupee(lines: readonly GstLine[], bill: BillGst, factor: number): number {
+  const freight = rupees(bill.separateFreight);
+  if (freight <= 0) return 0;
+  const value = lines.reduce((sum, line) => sum + (line.skip ? 0 : (Number(line.quantity) || 0) * netRate(line) * factor), 0);
+  return value > 0 ? freight / value : 0;
+}
+
+/** One unit's cost in Stock: its cost with GST, plus its share of freight paid separately. */
+function stockCost(line: GstLine, bill: BillGst, factor: number, perRupee: number): number {
+  return round2(costWithGst(line, bill, factor) + netRate(line) * factor * perRupee);
+}
+
+/** The lines with each unit price replaced by its cost in Stock, after every discount and charge,
+ *  with GST and its share of any freight paid separately: what is compared with a part's cost and
+ *  put into stock. */
 export function withGstCosts<T extends GstLine>(lines: readonly T[], bill: BillGst): T[] {
   const factor = billFactor(lines, bill);
-  return lines.map((line) => ({ ...line, unit_price: costWithGst(line, bill, factor) }));
+  const perRupee = freightPerRupee(lines, bill, factor);
+  return lines.map((line) => ({ ...line, unit_price: stockCost(line, bill, factor, perRupee) }));
 }
 
 export type BillTotals = {
@@ -112,15 +137,22 @@ export type BillTotals = {
   charges: number;
   beforeGst: number;
   gst: number;
+  /** What the bill comes to, with GST: what is owed to the supplier. */
   total: number;
+  /** Freight paid separately, not on the bill. */
+  separateFreight: number;
+  /** What these parts cost in all: the bill's total plus freight paid separately. */
+  stockTotal: number;
 };
 
 /** A bill's totals over the lines being added, from the rates printed to the total with GST. */
 export function billGstTotals(lines: readonly GstLine[], bill: BillGst): BillTotals {
   const factor = billFactor(lines, bill);
+  const perRupee = freightPerRupee(lines, bill, factor);
   let gross = 0;
   let net = 0;
   let total = 0;
+  let stockTotal = 0;
   let gst = 0;
   for (const line of lines) {
     if (line.skip) continue;
@@ -128,6 +160,7 @@ export function billGstTotals(lines: readonly GstLine[], bill: BillGst): BillTot
     gross += quantity * (Number(line.unit_price) || 0);
     net += quantity * netRate(line);
     total += quantity * costWithGst(line, bill, factor);
+    stockTotal += quantity * stockCost(line, bill, factor, perRupee);
     gst += lineGst(line, bill, factor);
   }
   const anyLine = lines.some((line) => !line.skip && (Number(line.quantity) || 0) * netRate(line) > 0);
@@ -139,6 +172,8 @@ export function billGstTotals(lines: readonly GstLine[], bill: BillGst): BillTot
     beforeGst: round2(total - gst),
     gst: round2(gst),
     total: round2(total),
+    separateFreight: anyLine && perRupee > 0 ? round2(rupees(bill.separateFreight)) : 0,
+    stockTotal: round2(stockTotal),
   };
 }
 

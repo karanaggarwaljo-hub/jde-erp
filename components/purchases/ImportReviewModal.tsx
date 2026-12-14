@@ -93,7 +93,7 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
   // Each line's cost with GST after its discount and its share of the whole-bill discount and
   // charges: what goes into Stock.
   const costed = withGstCosts(importPreview.lines, gst);
-  const setBillAmount = (field: 'discount' | 'charges', value: string) =>
+  const setBillAmount = (field: 'discount' | 'charges' | 'separateFreight', value: string) =>
     setImportPreview({ ...importPreview, gst: { ...gst, [field]: Math.max(0, Number(value) || 0) } });
   const totalCheck = billTotalCheck(gstTotals.total, importPreview.billTotal);
   const rateChoices = (current: number) => (GST_RATES as readonly number[]).includes(current) ? [...GST_RATES] : [...GST_RATES, current].sort((a, b) => a - b);
@@ -217,10 +217,18 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
             value={gst.discount ? gst.discount : ''} onChange={(event) => setBillAmount('discount', event.target.value)} />
         </div>
         <div className="form-group">
-          <label className="form-label" htmlFor="import-bill-charges">Freight / other charges (₹, before GST)</label>
+          <label className="form-label" htmlFor="import-bill-charges">Freight / other charges on this bill (₹, before GST)</label>
           <input id="import-bill-charges" type="number" min="0" step="0.01" className="form-input" placeholder="0" disabled={confirmingImport}
             value={gst.charges ? gst.charges : ''} onChange={(event) => setBillAmount('charges', event.target.value)} />
         </div>
+      </div>
+      {/* Freight not on this bill (paid to a transporter, say), typed in by hand: shared over the
+          items by their value into their cost, but not owed to this supplier. */}
+      <div className="form-group">
+        <label className="form-label" htmlFor="import-separate-freight">Freight paid separately, not on this bill (₹)</label>
+        <input id="import-separate-freight" type="number" min="0" step="0.01" className="form-input" placeholder="0" style={{ maxWidth: '260px' }} disabled={confirmingImport}
+          value={gst.separateFreight ? gst.separateFreight : ''} onChange={(event) => setBillAmount('separateFreight', event.target.value)} />
+        <small className="text-muted">Shared over the items by their value and added to their cost. Not added to what you owe this supplier.</small>
       </div>
       <p className="text-muted" style={{ fontSize: '12px', marginTop: '-8px' }}>
         Each part&apos;s cost in Stock is its rate less every discount, plus its share of any freight, plus the GST you pay. The GST is also saved on the purchase for your GST return.
@@ -248,7 +256,7 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
                   ref={(box) => { if (box) box.indeterminate = importIncludedCount > 0 && importIncludedCount < importPreview.lines.length; }}
                   onChange={(event) => setImportPreview({ ...importPreview, lines: importPreview.lines.map((each) => ({ ...each, skip: !event.target.checked })) })} />
               </th>
-              <th>Item</th><th>HSN</th><th className="text-right">Qty</th><th className="text-right">Rate on bill (₹)</th><th className="text-right">Amount with GST (₹)</th><th>Match in Stock / review</th></tr></thead>
+              <th>Item</th><th>HSN</th><th className="text-right">Qty</th><th className="text-right">Rate on bill (₹)</th><th className="text-right">{gstTotals.separateFreight > 0 ? 'Cost in Stock (₹)' : 'Amount with GST (₹)'}</th><th>Match in Stock / review</th></tr></thead>
             <tbody>{importPreview.lines.map((line, index) => {
               const review = importReviews[index];
               const suggestion = review?.match.kind === 'suggested' ? review.match.product : null;
@@ -312,7 +320,7 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
                   </div>
                   {line.unit_price > 0 && (costed[index]?.unit_price ?? 0) !== line.unit_price && (
                     <div className="text-muted text-right" style={{ fontSize: '11px', marginTop: '2px' }}>
-                      Cost ₹{money(costed[index]?.unit_price ?? 0)}{!gst.pricesInclude && lineGstPercent(line, gst) > 0 ? ' with GST' : ''}
+                      Cost ₹{money(costed[index]?.unit_price ?? 0)}{!gst.pricesInclude && lineGstPercent(line, gst) > 0 ? ' with GST' : ''}{gstTotals.separateFreight > 0 ? ' and freight' : ''}
                     </div>
                   )}
                 </td>
@@ -428,9 +436,14 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
             {gstTotals.lineDiscount + gstTotals.billDiscount > 0 && <>Discount −₹{money(gstTotals.lineDiscount + gstTotals.billDiscount)} · </>}
             {gstTotals.charges > 0 && <>Freight +₹{money(gstTotals.charges)} · </>}
             {gstTotals.gst > 0 && <>Before GST ₹{money(gstTotals.beforeGst)} · GST ₹{money(gstTotals.gst)} · </>}
-            Total <strong>₹{money(importedPreviewTotal)}</strong>
+            {gstTotals.separateFreight > 0 ? 'Bill total' : 'Total'} <strong>₹{money(importedPreviewTotal)}</strong>
           </div>
         </div>
+        {gstTotals.separateFreight > 0 && (
+          <div className="text-muted" style={{ fontSize: '12.5px', padding: '0 12px 6px', textAlign: 'right' }} data-testid="import-freight-note">
+            + Freight paid separately ₹{money(gstTotals.separateFreight)} = these parts cost <strong>₹{money(gstTotals.stockTotal)}</strong> in all. The freight is not added to what you owe {importPreview.supplier.trim() || 'the supplier'}.
+          </div>
+        )}
         {/* The total worked out here against the one printed on the bill. A difference is almost
             always a wrong GST rate, or a discount, freight or round-off on the bill. */}
         {totalCheck && (

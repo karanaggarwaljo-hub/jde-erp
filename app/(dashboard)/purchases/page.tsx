@@ -278,7 +278,7 @@ export default function PurchasesPage() {
   // Each line at its cost with GST (the owner's choice: a part's cost includes the GST paid), which
   // is what is compared with a part's cost, put into stock and added up (lib/purchase-gst.ts).
   const importCostedLines = importPreview ? withGstCosts(importPreview.lines, importPreview.gst) : [];
-  const importGstTotals = importPreview ? billGstTotals(importPreview.lines, importPreview.gst) : { beforeGst: 0, gst: 0, total: 0 };
+  const importGstTotals = billGstTotals(importPreview?.lines ?? [], importPreview?.gst ?? { percent: 0, pricesInclude: false });
   const importReviews = importPreview ? reviewImportedLines(importCostedLines, products, importLinks, rememberedNames) : [];
   /** "Pick from my parts" on a bill line: links it to the part chosen in the picker. */
   const pickImportPart = (index: number, label: string) => {
@@ -850,7 +850,8 @@ export default function PurchasesPage() {
       const leftOff = importPreview.lines.length - importIncludedCount;
       const leftOffNote = leftOff > 0 ? ` ${leftOff} item${leftOff === 1 ? '' : 's'} on the bill left off, as you chose.` : '';
       const gstNote = importGstTotals.gst > 0 ? ` (including ₹${importGstTotals.gst.toLocaleString('en-IN')} GST)` : '';
-      setFeedback(`${po.id} recorded from ${importPreview.fileName} — ${items.length} item(s), ₹${importedTotal.toLocaleString('en-IN')}${gstNote} from ${supplierRow.name}.${leftOffNote}${enrichedNote}${contactNote}${rememberedNote}${failureNote}`);
+      const freightNote = importGstTotals.separateFreight > 0 ? ` ₹${importGstTotals.separateFreight.toLocaleString('en-IN')} freight paid separately was added to the parts' cost, not to what you owe ${supplierRow.name}.` : '';
+      setFeedback(`${po.id} recorded from ${importPreview.fileName} — ${items.length} item(s), ₹${importedTotal.toLocaleString('en-IN')}${gstNote} from ${supplierRow.name}.${freightNote}${leftOffNote}${enrichedNote}${contactNote}${rememberedNote}${failureNote}`);
       setImportPreview(null);
       setImportLinks({});
       setActiveTab('purchases');
