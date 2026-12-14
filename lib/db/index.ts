@@ -723,6 +723,18 @@ export async function savePurchase(input: SavePurchaseInput): Promise<Record<str
   return data as Record<string, unknown>;
 }
 
+/** Records the GST on a purchase (its rate and amount), for the GST return. Kept out of
+ *  jde_save_purchase so that function's signature stays as it is: the total and the stock costs,
+ *  which are what money and stock depend on, are already saved by then, and already include it. */
+export async function setPurchaseGst(companyId: string, poId: string, gstRate: number | null, gstAmount: number): Promise<void> {
+  const { error } = await getClient()
+    .from('jde_purchase_orders')
+    .update({ gst_rate: gstRate, gst_amount: gstAmount })
+    .eq('company_id', companyId)
+    .eq('id', poId);
+  if (error) throw error;
+}
+
 export type RecordPurchasePaymentInput = {
   companyId: string;
   poId: string;
