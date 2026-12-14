@@ -110,3 +110,15 @@ test('the scan’s whole-bill discount and charges are kept', () => {
   assert.deepEqual(scannedBillGst({ bill_gst_percent: 18, prices_include_gst: false, bill_discount: 3360, other_charges: 250 }), { percent: 18, pricesInclude: false, discount: 3360, charges: 250 });
   assert.deepEqual(scannedBillGst({ bill_gst_percent: 18, bill_discount: null, other_charges: -5 }), before18);
 });
+
+/** "If not included on the bill there should be an option to enter it by hand, and the amount should
+ *  be distributed among the items on the basis of their value" (December 2026). */
+test('freight paid separately is shared by value into the parts’ cost, not into the supplier’s total', () => {
+  const lines = [{ quantity: 1, unit_price: 3000 }, { quantity: 2, unit_price: 500 }, { quantity: 5, unit_price: 20, skip: true }];
+  const bill = { ...before18, separateFreight: 400 };
+  // Items worth 3,000 and 1,000: freight 300 and 100, so 300 on the first unit and 50 on each of the second.
+  assert.deepEqual(withGstCosts(lines, bill).slice(0, 2).map((line) => line.unit_price), [3840, 640]);
+  const totals = billGstTotals(lines, bill);
+  assert.deepEqual([totals.total, totals.separateFreight, totals.stockTotal, totals.gst], [4720, 400, 5120, 720], 'owed to the supplier: 4,720; cost in stock: 5,120');
+  assert.equal(billGstTotals(lines, before18).separateFreight, 0);
+});

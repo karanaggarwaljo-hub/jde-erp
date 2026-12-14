@@ -2,6 +2,19 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-14 — Freight paid separately, shared over the items
+
+You asked for a way to enter freight by hand when it is not on the bill, shared among the items by
+their value.
+
+- The scanned-bill review screen has a new box: **Freight paid separately, not on this bill (₹)**.
+- The amount is **shared over the items by their value** and added to each part's cost in Stock.
+  For example, ₹350 on items worth ₹2,100, ₹1,300 and ₹100 adds ₹210, ₹130 and ₹10.
+- It is **not added to what you owe the supplier**: the bill's total and the supplier balance stay
+  as the bill says. Under the items: "+ Freight paid separately ₹350 = these parts cost ₹4,480 in all".
+- Freight printed **on** the bill still goes in **Freight / other charges on this bill**, which is
+  added to the bill's total with GST.
+
 ## 2026-12-14 — Scanned bills read discounts and freight
 
 You found that a scanned bill's discount was not read, so the ERP's total was quite different from
