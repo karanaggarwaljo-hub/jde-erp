@@ -27,6 +27,10 @@ export type SavePurchaseInput = {
    *  identical file. Blank is allowed: plenty of small bills carry no number at all. */
   supplierInvoiceNo?: string | null;
   supplierInvoiceDate?: string | null;
+  /** The GST on the bill, for the GST return: its rate (null when lines differ) and amount. The
+   *  item costs and the total already include it (lib/purchase-gst.ts). */
+  gstRate?: number | null;
+  gstAmount?: number;
 };
 
 export type ReceivePurchaseStockInput = {

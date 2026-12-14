@@ -20,6 +20,7 @@ import type { ImportedLine } from '@/lib/client-import';
 import { FileText } from 'lucide-react';
 import { money } from '@/lib/money';
 import { isHsnCode } from '@/lib/hsn';
+import { GST_RATES, billGstTotals, billTotalCheck, costWithGst, lineGstPercent } from '@/lib/purchase-gst';
 import {
   NEW_PART,
   type ImportLineReview,
@@ -85,6 +86,13 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
   } = props;
   // The line whose "Pick from my parts" search is open.
   const [picking, setPicking] = useState<number | null>(null);
+  // GST on this bill (lib/purchase-gst.ts): each part's cost includes the GST paid, so the total is
+  // what the bill asks for. The rate and whether the bill's rates include it can be corrected here.
+  const gst = importPreview.gst;
+  const gstTotals = billGstTotals(importPreview.lines, gst);
+  const totalCheck = billTotalCheck(gstTotals.total, importPreview.billTotal);
+  const rateChoices = (current: number) => (GST_RATES as readonly number[]).includes(current) ? [...GST_RATES] : [...GST_RATES, current].sort((a, b) => a - b);
+  const rateLabel = (rate: number) => (rate === 0 ? 'No GST' : `${rate}%`);
   const pickerFor = (index: number) => picking === index ? (
     <div style={{ marginTop: '6px' }} data-testid={`pick-part-${index}`}>
       <PartPicker parts={partOptions} autoFocus disabled={confirmingImport}
@@ -105,7 +113,7 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
           <div>
             <strong style={{ fontSize: '13.5px' }}>{importPreview.fileName}</strong>
             <p className="text-muted" style={{ fontSize: '12px' }}>
-              Read <strong>{importPreview.lines.length} item(s)</strong>, total ₹{money(importedPreviewTotal)}
+              Read <strong>{importPreview.lines.length} item(s)</strong>, total ₹{money(importedPreviewTotal)}{gstTotals.gst > 0 ? ' with GST' : ''}
             </p>
           </div>
         </div>
@@ -174,6 +182,31 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
         </small>
       </div>
 
+      {/* GST, so a part's cost and the purchase total include the GST paid (the owner's choice).
+          Read off the bill by the scan; a wrong rate here is the usual reason a total differs. */}
+      <div className="form-grid-2">
+        <div className="form-group">
+          <label className="form-label" htmlFor="import-gst-rate">GST on this bill</label>
+          <select id="import-gst-rate" className="form-input form-select" value={gst.percent} disabled={confirmingImport}
+            // One rate for the whole bill: any rate read for a single line is replaced by it.
+            onChange={(event) => setImportPreview({ ...importPreview, gst: { ...gst, percent: Number(event.target.value) }, lines: importPreview.lines.map((each) => ({ ...each, gst_percent: null })) })}>
+            {rateChoices(gst.percent).map((rate) => <option key={rate} value={rate}>{rateLabel(rate)}</option>)}
+          </select>
+        </div>
+        <div className="form-group">
+          <span className="form-label">Rates printed on the bill are</span>
+          <div className="flex gap-2" role="group" aria-label="Rates printed on the bill are">
+            <button type="button" className={`btn btn-sm ${gst.pricesInclude ? 'btn-secondary' : 'btn-primary'}`} aria-pressed={!gst.pricesInclude} disabled={confirmingImport}
+              onClick={() => setImportPreview({ ...importPreview, gst: { ...gst, pricesInclude: false } })}>Before GST</button>
+            <button type="button" className={`btn btn-sm ${gst.pricesInclude ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={gst.pricesInclude} disabled={confirmingImport}
+              onClick={() => setImportPreview({ ...importPreview, gst: { ...gst, pricesInclude: true } })}>Already include GST</button>
+          </div>
+        </div>
+      </div>
+      <p className="text-muted" style={{ fontSize: '12px', marginTop: '-8px' }}>
+        Each part&apos;s cost in Stock includes the GST you pay, and the GST is also saved on the purchase for your GST return.
+      </p>
+
       {/* Exactly what was read out of the file — nothing added, nothing rounded away — so it
           can be checked, and corrected, before it becomes stock and a supplier balance. */}
       <datalist id="import-part-options">{partOptions.map((option) => <option key={option.value} value={option.value} />)}</datalist>
@@ -196,7 +229,7 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
                   ref={(box) => { if (box) box.indeterminate = importIncludedCount > 0 && importIncludedCount < importPreview.lines.length; }}
                   onChange={(event) => setImportPreview({ ...importPreview, lines: importPreview.lines.map((each) => ({ ...each, skip: !event.target.checked })) })} />
               </th>
-              <th>Item</th><th>HSN</th><th className="text-right">Qty</th><th className="text-right">Unit cost (₹)</th><th className="text-right">Amount (₹)</th><th>Match in Stock / review</th></tr></thead>
+              <th>Item</th><th>HSN</th><th className="text-right">Qty</th><th className="text-right">Rate on bill (₹)</th><th className="text-right">Amount with GST (₹)</th><th>Match in Stock / review</th></tr></thead>
             <tbody>{importPreview.lines.map((line, index) => {
               const review = importReviews[index];
               const suggestion = review?.match.kind === 'suggested' ? review.match.product : null;
@@ -240,8 +273,23 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
                   )}
                 </td>
                 <td style={{ minWidth: '82px' }}><input type="number" min="1" className="form-input text-right" aria-label={`Quantity for item ${index + 1}`} value={line.quantity} disabled={confirmingImport} onChange={(event) => updateImportedLine(index, { quantity: Number(event.target.value) })} /></td>
-                <td style={{ minWidth: '118px' }}><input type="number" min="0.01" step="0.01" className="form-input text-right" aria-label={`Unit cost for item ${index + 1}`} value={line.unit_price} disabled={confirmingImport} onChange={(event) => updateImportedLine(index, { unit_price: Number(event.target.value) })} /></td>
-                <td className="text-right font-semibold">₹{money(line.quantity * line.unit_price)}</td>
+                <td style={{ minWidth: '128px' }}>
+                  <input type="number" min="0.01" step="0.01" className="form-input text-right" aria-label={`Unit cost for item ${index + 1}`} value={line.unit_price} disabled={confirmingImport} onChange={(event) => updateImportedLine(index, { unit_price: Number(event.target.value) })} />
+                  {/* This line's GST rate (a bill can mix 18% and 28%), and its cost with GST: what
+                      goes into Stock as the part's cost. */}
+                  <div className="flex items-center gap-1" style={{ justifyContent: 'flex-end', marginTop: '3px', fontSize: '11px' }}>
+                    <span className="text-muted">GST</span>
+                    <select className="form-input form-select" style={{ width: 'auto', padding: '1px 20px 1px 4px', fontSize: '11px' }} aria-label={`GST for item ${index + 1}`}
+                      value={lineGstPercent(line, gst)} disabled={confirmingImport}
+                      onChange={(event) => updateImportedLine(index, { gst_percent: Number(event.target.value) })}>
+                      {rateChoices(lineGstPercent(line, gst)).map((rate) => <option key={rate} value={rate}>{rateLabel(rate)}</option>)}
+                    </select>
+                  </div>
+                  {!gst.pricesInclude && lineGstPercent(line, gst) > 0 && line.unit_price > 0 && (
+                    <div className="text-muted text-right" style={{ fontSize: '11px', marginTop: '2px' }}>₹{money(costWithGst(line, gst))} with GST</div>
+                  )}
+                </td>
+                <td className="text-right font-semibold">₹{money(line.quantity * costWithGst(line, gst))}</td>
                 <td style={{ minWidth: '300px' }}>
                   {skipped ? (
                     <span className="badge badge-muted">Not added</span>
@@ -348,8 +396,20 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
               ? <><strong>{importPreview.lines.length}</strong> {importPreview.lines.length === 1 ? 'line item' : 'line items'}</>
               : <><strong>{importIncludedCount}</strong> of {importPreview.lines.length} items will be added · untick any you don&apos;t want</>}
           </div>
-          <div className="pager-info">Total <strong>₹{money(importedPreviewTotal)}</strong></div>
+          <div className="pager-info">
+            {gstTotals.gst > 0 && <>Before GST ₹{money(gstTotals.beforeGst)} · GST ₹{money(gstTotals.gst)} · </>}
+            Total <strong>₹{money(importedPreviewTotal)}</strong>
+          </div>
         </div>
+        {/* The total worked out here against the one printed on the bill. A difference is almost
+            always a wrong GST rate, or a discount, freight or round-off on the bill. */}
+        {totalCheck && (
+          <div className={totalCheck.matches ? 'text-success' : 'text-warning'} style={{ fontSize: '12.5px', padding: '6px 12px' }} role="status">
+            {totalCheck.matches
+              ? `✓ Matches the bill's total of ₹${money(importPreview.billTotal ?? 0)}.`
+              : `The bill's total is ₹${money(importPreview.billTotal ?? 0)}, ₹${money(Math.abs(totalCheck.difference))} ${totalCheck.difference > 0 ? 'more' : 'less'} than this. Check the GST rate and "Rates printed on the bill are", or a discount, freight or round-off on the bill.`}
+          </div>
+        )}
       </div>
 
       {importHasInvalidLine && <div className="alert alert-danger" role="alert">Fix the red rows before recording this purchase, or untick them to leave them off.</div>}
@@ -384,7 +444,7 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
       <div className="flex justify-between items-center invoice-summary">
         <div><span className="text-muted">Paid: </span><strong className="text-success">₹{money(importPaidAmount)}</strong></div>
         <div><span className="text-muted">Balance to supplier: </span><strong className={importedPreviewTotal - importPaidAmount > 0 ? 'text-danger' : 'text-muted'}>₹{money(importedPreviewTotal - importPaidAmount)}</strong></div>
-        <div><strong>Total: </strong><span className="invoice-total">₹{money(importedPreviewTotal)}</span></div>
+        <div><strong>Total{gstTotals.gst > 0 ? ' with GST' : ''}: </strong><span className="invoice-total">₹{money(importedPreviewTotal)}</span></div>
       </div>
 
       <p className="text-muted" style={{ fontSize: '12px' }}>

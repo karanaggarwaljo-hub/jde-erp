@@ -10,6 +10,7 @@
  * Shapes and one constant, no logic, so nothing here can change behaviour.
  */
 
+import type { BillGst } from '@/lib/purchase-gst';
 import type { ImportedLine } from '@/lib/client-import';
 import type { LineMatch, MatchableProduct } from '@/lib/import-matching';
 
@@ -61,6 +62,11 @@ export type ImportPreview = {
    *  It is what lets the same bill be recognised if it is ever re-typed or re-photographed. */
   supplierInvoiceNo: string;
   fileHash: string | null;
+  /** The bill's GST rate and whether its item rates include it, so each part's cost and the
+   *  purchase total include the GST paid (lib/purchase-gst.ts). */
+  gst: BillGst;
+  /** The grand total printed on the bill, read by the scan, to check the total against. */
+  billTotal: number | null;
 };
 
 /** What the review screen concluded about one line of a supplier document. */

@@ -13,6 +13,8 @@ export type ImportedLine = {
   oem_number?: string | null;
   brand?: string | null;
   hsn_code?: string | null;
+  /** This line's own GST rate, when the bill prints one per line (lib/purchase-gst.ts). */
+  gst_percent?: number | null;
   /** Left off this purchase on the review screen (the owner unticked it): not recorded, not
    *  counted in the total, and not checked. */
   skip?: boolean;

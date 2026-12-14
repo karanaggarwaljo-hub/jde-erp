@@ -2,6 +2,27 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-14 — Scanned bills now include GST
+
+You noticed that a scanned bill did not add GST to the items' prices. The scan read each rate as
+printed (before GST), so the purchase total was short of the bill, the supplier balance was short by
+the GST, and the GST was never recorded.
+
+- The scan now also reads the bill's **GST rate**, whether its rates are **before GST or already
+  include it**, and the bill's **grand total**.
+- As you chose, **each part's cost in Stock includes the GST you pay**: ₹1,200 + 18% goes in as
+  ₹1,416. The purchase total is the bill's total with GST, which is what you owe the supplier.
+- The GST is also saved on the purchase (for example "including ₹630 GST"), so you have the figure
+  for your GST return.
+- On the review screen, above the items: **GST on this bill** (No GST, 5, 12, 18, 28%) and **Rates
+  printed on the bill are: Before GST / Already include GST**. Each line can have its own rate (a
+  bill can mix 18% and 28%) and shows its cost with GST.
+- The total is checked against the total printed on the bill: "✓ Matches the bill's total", or how
+  much it differs, so a wrong rate is caught before saving.
+- If the scan cannot see any GST, a supplier with a GSTIN is taken as 18% added on top, and one
+  without a GSTIN as no GST. Check it on the review screen.
+- Purchases already recorded (PO-1011) are not changed.
+
 ## 2026-12-13 — Free GLM (Z.ai) added as an AI backup
 
 You asked for a free Chinese AI as good as Gemini. Zhipu's GLM "Flash" models on Z.ai are free and
