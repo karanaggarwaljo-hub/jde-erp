@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addLine, addSuggestions, cleanQty, commonSupplier, readSavedSheet, sheetSuppliers, sheetText, suggestedLines, tickedLines, type SheetLine } from '../lib/requirement-sheet';
+import { addLine, addSuggestions, cleanQty, commonSupplier, readSavedSheet, sheetSuppliers, startingSheet, sheetText, suggestedLines, tickedLines, type SheetLine } from '../lib/requirement-sheet';
 import type { PartPlan } from '../lib/stock-planning';
 
 const line = (partId: string, qty = 1, supplier = ''): SheetLine => ({ partId, partNumber: `PN-${partId}`, name: `part ${partId}`, qty, supplier });
@@ -56,4 +56,18 @@ test('unticked parts stay on the sheet but are left out of the order', () => {
   const saved = readSavedSheet(JSON.stringify(sheet));
   assert.equal(saved?.[1].skip, true, 'an unticked part stays unticked after leaving the page');
   assert.equal(saved?.[0].skip, undefined);
+});
+
+/** "I want this to be empty, what I want to add should be there" (December 2026). */
+test('the sheet starts empty, and keeps what the owner put on it', () => {
+  assert.deepEqual(startingSheet(null, null), [], 'nothing kept: empty, not filled with what is running low');
+  const kept = [line('a', 2), line('b', 1)];
+  assert.deepEqual(startingSheet(JSON.stringify(kept), null), kept);
+  assert.deepEqual(startingSheet(JSON.stringify([]), JSON.stringify(kept)), [], 'an emptied sheet stays empty');
+});
+
+test('a sheet kept before it started empty is carried over with only its ticked parts', () => {
+  const older = [line('shim', 5), { ...line('bolt', 3), skip: true }, { ...line('washer', 3), skip: true }, line('filter', 2)];
+  assert.deepEqual(startingSheet(null, JSON.stringify(older)).map((each) => each.partId), ['shim', 'filter']);
+  assert.deepEqual(startingSheet(null, 'not json'), []);
 });

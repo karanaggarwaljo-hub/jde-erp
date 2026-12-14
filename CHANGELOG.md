@@ -2,6 +2,16 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-14 — What to Order starts empty
+
+You asked for the What to Order list to be empty, with only the parts you add on it.
+
+- The list no longer fills itself with every part that is out of stock or running low. Type a part
+  name or number in the box to add what you want to order.
+- **Add what is running low** is still there as a button, for when you do want those parts.
+- Your saved list was cleaned up once: the parts you had **ticked** were kept and the unticked ones
+  removed. Press **Clear** to empty it completely.
+
 ## 2026-12-14 — Scanned bills now include GST
 
 You noticed that a scanned bill did not add GST to the items' prices. The scan read each rate as
