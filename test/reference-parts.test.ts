@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fits3dx, machineFor, partType, PART_TYPES } from '../lib/part-types';
 import {
-  cleanAmount, cleanReferenceInput, findColumns, listNameFromFile, partKey, photoSearchUrl, readReferenceSheet, searchWords, toReferenceRecord,
+  cleanAmount, cleanLocalName, cleanReferenceInput, findColumns, listNameFromFile, partKey, photoSearchUrl, readReferenceSheet, searchKeyFor,
+  searchWords, toReferenceRecord, wordKey,
 } from '../lib/reference-parts';
 
 /** Parts Lookup (December 2026): the JCB price list kept as a reference, never as stock. */
@@ -107,4 +108,35 @@ test('each part links to photos of it: an image search on its JCB number and des
   assert.equal(url.searchParams.get('tbm'), 'isch', 'images');
   assert.equal(url.searchParams.get('q'), 'JCB 332/Y7055 BOOMRAM-3DX AS SUPPLIED');
   assert.equal(new URL(photoSearchUrl({ part_number: '32/925694' })).searchParams.get('q'), 'JCB 32/925694');
+});
+
+test('a local name is tidied, and one with no letters or digits is refused', () => {
+  assert.equal(cleanLocalName('  bucket   wala  pin '), 'bucket wala pin');
+  assert.equal(cleanLocalName('कमानी'), 'कमानी', 'Hindi is kept whole, vowel signs too');
+  assert.equal(cleanLocalName(' -- '), null);
+  assert.equal(cleanLocalName(''), null);
+  assert.equal(cleanLocalName(undefined), null);
+  assert.equal(cleanLocalName('x'.repeat(80))?.length, 60);
+});
+
+test('a local name is found by the search, in English or Hindi, without matching across names', () => {
+  const part = { part_number: '811/50483', description: 'PIVOTPIN 50X250MM' };
+  assert.equal(searchKeyFor(part), partKey('811/50483 PIVOTPIN 50X250MM'), 'with no names the key is as before');
+  const key = searchKeyFor(part, ['Bucket wala pin', 'कमानी']);
+  assert.equal(key, '81150483PIVOTPIN50X250MM|BUCKETWALAPIN|कमानी');
+  const finds = (query: string) => searchWords(query).every((word) => key.includes(word));
+  assert.ok(finds('bucket wala'));
+  assert.ok(finds('कमानी'));
+  assert.ok(finds('pivot pin'), 'the list’s own words still work');
+  assert.ok(!finds('pinकमा'), 'a word never runs from one name into the next');
+  assert.ok(!finds('kamani'));
+  const record = toReferenceRecord({ ...part, dealer_price: 1, retail_price: null, mrp: 2, hsn_code: '', gst_percent: 18, cat1: '', cat2: '' }, ['dhura']);
+  assert.equal(record.search_key, '81150483PIVOTPIN50X250MM|DHURA');
+  assert.equal(record.part_key, '81150483', 'the part key never changes with a name');
+});
+
+test('search words keep letters of every script, and stay as before for English', () => {
+  assert.deepEqual(searchWords('332/y7055 Boom-ram'), ['332Y7055', 'BOOMRAM']);
+  assert.deepEqual(searchWords('कमानी पट्टा'), ['कमानी', 'पट्टा']);
+  assert.equal(wordKey('332/y7055'), partKey('332/y7055'));
 });

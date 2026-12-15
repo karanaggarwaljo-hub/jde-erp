@@ -1,7 +1,7 @@
 import { checkCompanyAccess } from '@/lib/auth/dal';
-import { createReferenceList, dbErrorMessage, finishReferenceList, insertReferenceParts, loadingReferenceList } from '@/lib/db';
+import { allLocalNames, createReferenceList, dbErrorMessage, finishReferenceList, insertReferenceParts, loadingReferenceList } from '@/lib/db';
 import { recordAudit } from '@/lib/audit-log';
-import { IMPORT_CHUNK, cleanReferenceInput, toReferenceRecord, type ReferenceInput } from '@/lib/reference-parts';
+import { IMPORT_CHUNK, cleanReferenceInput, partKey, toReferenceRecord, type ReferenceInput } from '@/lib/reference-parts';
 
 export const dynamic = 'force-dynamic';
 // Each step handles up to 4,000 lines, and finishing deletes the old list (~87,700 rows): room for both.
@@ -37,7 +37,9 @@ export async function POST(request: Request) {
         return Response.json({ error: `Send up to ${IMPORT_CHUNK} lines at a time.` }, { status: 400 });
       }
       const inputs = (body.rows as unknown[]).map(cleanReferenceInput).filter((row): row is ReferenceInput => row !== null);
-      await insertReferenceParts(companyId, listId, inputs.map(toReferenceRecord));
+      // The shop's local names for a part number stay with it when a new list comes in.
+      const localNames = await allLocalNames(companyId);
+      await insertReferenceParts(companyId, listId, inputs.map((input) => toReferenceRecord(input, localNames.get(partKey(input.part_number)))));
       return Response.json({ added: inputs.length });
     }
 

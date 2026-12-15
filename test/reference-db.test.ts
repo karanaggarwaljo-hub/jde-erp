@@ -71,3 +71,37 @@ test('lines are stored a thousand at a time with their list and company', async 
   assert.deepEqual((sent[0].body as Array<Record<string, unknown>>)[0].list_id, 'list-1');
   assert.deepEqual((sent[0].body as Array<Record<string, unknown>>)[0].company_id, 'c1');
 });
+
+test('a part’s local names are written into its lines in every list of the company', async () => {
+  const db = await loadDb();
+  sent.length = 0;
+  answer = (request) => {
+    if (request.url.pathname.endsWith('/jde_reference_lists')) return { body: [{ id: 'list-1' }, { id: 'list-2' }] };
+    if (request.method === 'GET') return { body: [{ id: 7, part_number: '811/50483', description: 'PIVOTPIN', search_key: '81150483PIVOTPIN' }, { id: 8, part_number: '811/50483', description: 'PIVOTPIN', search_key: '81150483PIVOTPIN|DHURA' }] };
+    return { body: [] };
+  };
+  await db.refreshReferenceSearchKeys('c1', '81150483', ['dhura']);
+  const [lists, lines, ...updates] = sent;
+  assert.equal(lists.url.searchParams.get('company_id'), 'eq.c1');
+  assert.equal(lines.url.searchParams.get('list_id'), 'in.(list-1,list-2)');
+  assert.equal(lines.url.searchParams.get('part_key'), 'eq.81150483');
+  assert.equal(updates.length, 1, 'a line that already has the names is left alone');
+  assert.equal(updates[0].method, 'PATCH');
+  assert.equal(updates[0].url.searchParams.get('id'), 'eq.7');
+  assert.deepEqual(updates[0].body, { search_key: '81150483PIVOTPIN|DHURA' });
+});
+
+test('local names are read for the parts shown, and a name a part already has is not saved twice', async () => {
+  const db = await loadDb();
+  sent.length = 0;
+  answer = () => ({ body: [{ part_key: 'A1', name: 'dhura' }, { part_key: 'A1', name: 'kamani' }, { part_key: 'B2', name: 'patta' }] });
+  const names = await db.localNamesFor('c1', ['A1', 'B2', 'A1', '']);
+  assert.deepEqual(Object.fromEntries(names), { A1: ['dhura', 'kamani'], B2: ['patta'] });
+  assert.equal(sent[0].url.pathname, '/rest/v1/jde_part_local_names');
+  assert.equal(sent[0].url.searchParams.get('company_id'), 'eq.c1');
+  assert.equal(sent[0].url.searchParams.get('part_key'), 'in.(A1,B2)');
+  sent.length = 0;
+  answer = () => ({ status: 409, body: { code: '23505', message: 'duplicate key value violates unique constraint' } });
+  assert.equal(await db.addLocalName('c1', { partKey: 'A1', partNumber: 'A-1', name: 'Dhura', nameKey: 'DHURA', addedBy: 'owner@example.com' }), false);
+  assert.deepEqual(sent[0].body, { company_id: 'c1', part_key: 'A1', part_number: 'A-1', name: 'Dhura', name_key: 'DHURA', added_by: 'owner@example.com' });
+});

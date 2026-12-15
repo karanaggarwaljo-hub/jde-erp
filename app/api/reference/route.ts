@@ -1,13 +1,14 @@
 import { checkCompanyAccess } from '@/lib/auth/dal';
-import { activeReferenceList, dbErrorMessage, referencePartsByKey, searchReferenceParts } from '@/lib/db';
+import { activeReferenceList, dbErrorMessage, localNamesFor, referencePartsByKey, searchReferenceParts } from '@/lib/db';
 import { LOOKUP_PAGE_SIZE, partKey, searchWords } from '@/lib/reference-parts';
 import { MACHINES, PART_TYPES } from '@/lib/part-types';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Parts Lookup search: the company's price list (a reference only, never stock), by part number or
- * words, with filters for part type, machine and 3DX fit. A part number typed exactly is put first.
+ * Parts Lookup search: the company's price list (a reference only, never stock), by part number,
+ * words or the shop's own local names, with filters for part type, machine and 3DX fit. A part number
+ * typed exactly is put first.
  */
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
@@ -36,7 +37,10 @@ export async function GET(request: Request) {
       const exactNumbers = new Set(exact.map((part) => part.part_number));
       shown = [...exact, ...rows.filter((part) => !exactNumbers.has(part.part_number))];
     }
-    return Response.json({ list, rows: shown, total, page, pageSize: LOOKUP_PAGE_SIZE });
+    // The shop's own names for each part shown (scripts/part-local-names.sql).
+    const names = await localNamesFor(companyId, shown.map((part) => partKey(part.part_number)));
+    const withNames = shown.map((part) => ({ ...part, local_names: names.get(partKey(part.part_number)) ?? [] }));
+    return Response.json({ list, rows: withNames, total, page, pageSize: LOOKUP_PAGE_SIZE });
   } catch (error) {
     console.error('GET /api/reference failed:', error);
     return Response.json({ error: dbErrorMessage(error, 'The price list could not be searched.') }, { status: 500 });

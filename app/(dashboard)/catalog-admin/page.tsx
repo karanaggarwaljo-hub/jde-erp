@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Globe, Plus, Search, ExternalLink, Copy, Check, Trash2, Inbox, RefreshCw } from 'lucide-react';
+import { Globe, Plus, Search, ExternalLink, Copy, Check, Trash2, Inbox, RefreshCw, Pencil } from 'lucide-react';
 import { useCompanyTable } from '@/lib/useCompanyTable';
 import { catalogDisplayStatus, computeAvailabilityFromStock, type CatalogProduct } from '@/lib/catalogTypes';
 import { firstUsefulTab, splitCatalog, type CatalogTab } from '@/lib/catalog-admin-filter';
@@ -26,7 +26,7 @@ const TAB_TEXT: Record<CatalogTab, { label: string; title: string; help: string;
   live: {
     label: 'Live on website',
     title: 'Live on your website',
-    help: 'Customers can see these right now.',
+    help: 'Customers can see these right now. Press Edit to change a listing: what you save shows on the website within a minute.',
     search: 'Search parts that are live…',
   },
   'not-live': {
@@ -179,13 +179,18 @@ export default function CatalogAdminPage() {
                   const status = catalogDisplayStatus(row);
                   return (
                     <tr key={row.id}>
-                      <td style={{ fontWeight: 600 }}>{row.title || '(untitled)'}</td>
+                      <td style={{ fontWeight: 600 }}>
+                        <Link href={`/catalog-admin/${row.id}`} style={{ color: 'inherit' }}>{row.title || '(untitled)'}</Link>
+                      </td>
                       <td><span style={{ fontFamily: 'monospace' }}>{row.part_number || '-'}</span></td>
                       <td>{row.category ? <span className="badge badge-info">{row.category}</span> : '-'}</td>
                       <td className="text-center"><span className={`badge ${status.cls}`}>{status.label}</span></td>
                       <td className="text-center">
                         <div className="flex gap-1 justify-center">
-                          <Link href={`/catalog-admin/${row.id}`} className="btn btn-ghost btn-sm">Open</Link>
+                          {/* "Open" did not read as the way to change a listing (December 2026). */}
+                          <Link href={`/catalog-admin/${row.id}`} className="btn btn-secondary btn-sm" aria-label={`Edit ${row.title || 'this listing'}`}>
+                            <Pencil size={14} /> Edit
+                          </Link>
                           {row.publication_status === 'published' && (
                             <>
                               <Link href={`/catalog/${row.id}`} target="_blank" className="btn btn-ghost btn-sm" title="Open the live website page">
