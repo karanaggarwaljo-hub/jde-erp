@@ -8,7 +8,7 @@ import { listingFitment, type PartFitmentResult } from '../part-fitment';
 import { publicPhotos } from '../blog';
 import { formatLabel } from '../blog-formats';
 import type { SiteHit, VisitRow } from '../site-visits';
-import type { ReferencePart, ReferenceRecord } from '../reference-parts';
+import { searchKeyFor, type ReferencePart, type ReferenceRecord } from '../reference-parts';
 
 export type { TableName };
 
@@ -1432,7 +1432,7 @@ export async function getPartOverviewRows(companyId: string, productId: string):
     lines,
     client.from('jde_po_items').select('*').eq('company_id', companyId).eq('product_id', productId),
     client.from('jde_sales_return_items').select('*').eq('company_id', companyId).eq('product_id', productId),
-    client.from('jde_catalog_products').select('erp_product_id, image_url, image_status, publication_status, updated_at, compatibility').eq('company_id', companyId).eq('erp_product_id', productId),
+    client.from('jde_catalog_products').select('id, erp_product_id, image_url, image_status, publication_status, updated_at, compatibility').eq('company_id', companyId).eq('erp_product_id', productId),
   ]);
   for (const result of [product, products, layers, invoiceItems, poItems, returnItems, catalogRows]) {
     if (result.error) throw result.error;
@@ -2465,6 +2465,90 @@ export async function referencePartsByKey(listId: string, key: string): Promise<
   const { data, error } = await getClient().from('jde_reference_parts').select(REFERENCE_COLUMNS).eq('list_id', listId).eq('part_key', key).limit(5);
   if (error) throw error;
   return (data ?? []) as unknown as ReferencePart[];
+}
+
+// ─── Parts Lookup: the shop's own (local) names for a part (scripts/part-local-names.sql) ─────────
+
+export type LocalName = { part_key: string; name: string };
+
+/** The local names of these parts (by part key), oldest first. */
+export async function localNamesFor(companyId: string, keys: string[]): Promise<Map<string, string[]>> {
+  const names = new Map<string, string[]>();
+  const wanted = Array.from(new Set(keys.filter(Boolean)));
+  if (wanted.length === 0) return names;
+  const { data, error } = await getClient()
+    .from('jde_part_local_names')
+    .select('part_key, name')
+    .eq('company_id', companyId)
+    .in('part_key', wanted)
+    .order('created_at');
+  if (error) throw error;
+  for (const row of (data ?? []) as LocalName[]) names.set(row.part_key, [...(names.get(row.part_key) ?? []), row.name]);
+  return names;
+}
+
+/** Every local name the company has given, by part key, for writing into a price list as it loads. */
+export async function allLocalNames(companyId: string): Promise<Map<string, string[]>> {
+  const names = new Map<string, string[]>();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await getClient()
+      .from('jde_part_local_names')
+      .select('part_key, name')
+      .eq('company_id', companyId)
+      .order('created_at')
+      .order('id')
+      .range(from, from + 999);
+    if (error) throw error;
+    const rows = (data ?? []) as LocalName[];
+    for (const row of rows) names.set(row.part_key, [...(names.get(row.part_key) ?? []), row.name]);
+    if (rows.length < 1000) return names;
+  }
+}
+
+/** Saves a local name for a part. False when the part already has that name. */
+export async function addLocalName(companyId: string, entry: { partKey: string; partNumber: string; name: string; nameKey: string; addedBy: string }): Promise<boolean> {
+  const { error } = await getClient().from('jde_part_local_names').insert({
+    company_id: companyId, part_key: entry.partKey, part_number: entry.partNumber, name: entry.name, name_key: entry.nameKey, added_by: entry.addedBy,
+  });
+  if (error && error.code === '23505') return false;
+  if (error) throw error;
+  return true;
+}
+
+/** Takes a local name off a part. False when it did not have it. */
+export async function removeLocalName(companyId: string, partKey: string, nameKey: string): Promise<boolean> {
+  const { data, error } = await getClient()
+    .from('jde_part_local_names')
+    .delete()
+    .eq('company_id', companyId)
+    .eq('part_key', partKey)
+    .eq('name_key', nameKey)
+    .select('id');
+  if (error) throw error;
+  return (data ?? []).length > 0;
+}
+
+/** Writes a part's local names into the search key of its lines in the company's price lists (the one
+ *  in use and any still loading), so the Lookup search finds it by them. */
+export async function refreshReferenceSearchKeys(companyId: string, partKey: string, localNames: readonly string[]): Promise<void> {
+  const client = getClient();
+  const { data: lists, error: listError } = await client.from('jde_reference_lists').select('id').eq('company_id', companyId);
+  if (listError) throw listError;
+  const listIds = ((lists ?? []) as Array<{ id: string }>).map((list) => list.id);
+  if (listIds.length === 0) return;
+  const { data, error } = await client
+    .from('jde_reference_parts')
+    .select('id, part_number, description, search_key')
+    .in('list_id', listIds)
+    .eq('part_key', partKey)
+    .limit(50);
+  if (error) throw error;
+  for (const line of (data ?? []) as Array<{ id: number; part_number: string; description: string; search_key: string }>) {
+    const searchKey = searchKeyFor(line, localNames);
+    if (searchKey === line.search_key) continue;
+    const { error: updateError } = await client.from('jde_reference_parts').update({ search_key: searchKey }).eq('id', line.id);
+    if (updateError) throw updateError;
+  }
 }
 
 /** Starts loading a new price list. It is not used until finishReferenceList swaps it in. */

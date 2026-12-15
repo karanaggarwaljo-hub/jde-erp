@@ -7,14 +7,17 @@
  * The owner (December 2026): "can you make a lookup feature in which it's not added in the inventory
  * but it's added as the reference for me, just to find the product". The list is uploaded here once
  * (and again whenever a new one comes), and each result says whether the part is already in Stock.
+ * Each part can be given the shop's own local names ("kamani"), which the search also finds it by
+ * (components/LocalNamesDialog.tsx).
  * Rules: lib/reference-parts.ts and lib/part-types.ts. Server: app/api/reference.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, ChevronLeft, ChevronRight, ExternalLink, FileSearch, LayoutGrid, List, Search, Upload } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, ExternalLink, FileSearch, Languages, LayoutGrid, List, Search, Upload } from 'lucide-react';
 import { useCompanyTable } from '@/lib/useCompanyTable';
 import { usePartPhotos } from '@/lib/usePartPhotos';
 import PartPhoto from '@/components/PartPhoto';
+import LocalNamesDialog from '@/components/LocalNamesDialog';
 import { wholeMoney } from '@/lib/money';
 import { MACHINES, PART_TYPES } from '@/lib/part-types';
 import {
@@ -58,6 +61,8 @@ export default function PartsLookup() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [upload, setUpload] = useState<{ stage: string; done: number; total: number } | null>(null);
+  // The part whose local names are open for changing.
+  const [naming, setNaming] = useState<ReferencePart | null>(null);
   // Each part in its own box by default, as the owner asked; the table is the List view.
   const [view, setView] = useState<View>('boxes');
   useEffect(() => {
@@ -111,6 +116,29 @@ export default function PartsLookup() {
   }, [products]);
 
   const changeFilter = (apply: () => void) => { apply(); setPage(1); };
+
+  // A part's names changed: show them on every result with that part number straight away.
+  const namesChanged = (partNumber: string, names: string[]) => {
+    const key = partKey(partNumber);
+    setResult((current) => current && {
+      ...current,
+      rows: current.rows.map((part) => (partKey(part.part_number) === key ? { ...part, local_names: names } : part)),
+    });
+  };
+
+  const namesButton = (part: ReferencePart, label: string) => (
+    <button type="button" className="lookup-names-btn" onClick={() => setNaming(part)}
+      aria-label={`Local names for ${part.part_number}`}>
+      <Languages size={13} aria-hidden="true" /> {label}
+    </button>
+  );
+
+  const nameChips = (part: ReferencePart) => (part.local_names?.length ? (
+    <div className="lookup-names" data-testid="lookup-local-names">
+      <span className="text-muted text-sm">Also called:</span>
+      {part.local_names.map((name) => <span key={name} className="lookup-name-chip">{name}</span>)}
+    </div>
+  ) : null);
 
   const uploadList = async (file: File) => {
     const current = result?.list;
@@ -213,7 +241,7 @@ export default function PartsLookup() {
             <div className="part-picker-field" style={{ flex: '1 1 280px' }}>
               <Search size={15} aria-hidden="true" className="text-muted" />
               <input ref={searchBox} className="form-input" type="search" aria-label="Search the price list" autoComplete="off"
-                placeholder="Part number or words, e.g. 332/Y7055 or boom seal kit" value={query}
+                placeholder="Part number, words or local name, e.g. 332/Y7055 or boom seal kit" value={query}
                 onChange={(event) => changeFilter(() => setQuery(event.target.value))} />
             </div>
             <select className="form-input form-select" style={{ width: 'auto' }} aria-label="Part type" value={partType} onChange={(event) => changeFilter(() => setPartType(event.target.value))}>
@@ -249,11 +277,15 @@ export default function PartsLookup() {
                         <div className="lookup-card-meta">{part.part_type} · {part.machine}</div>
                       </div>
                     </div>
-                    {/* Pictures of the part, to know it on sight: an image search on its JCB number. */}
-                    <a className="lookup-photo-link" href={photoSearchUrl(part)} target="_blank" rel="noopener noreferrer"
-                      aria-label={`See photos of ${part.part_number}`}>
-                      <Camera size={13} aria-hidden="true" /> See photos <ExternalLink size={11} aria-hidden="true" />
-                    </a>
+                    {nameChips(part)}
+                    <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
+                      {/* Pictures of the part, to know it on sight: an image search on its JCB number. */}
+                      <a className="lookup-photo-link" href={photoSearchUrl(part)} target="_blank" rel="noopener noreferrer"
+                        aria-label={`See photos of ${part.part_number}`}>
+                        <Camera size={13} aria-hidden="true" /> See photos <ExternalLink size={11} aria-hidden="true" />
+                      </a>
+                      {namesButton(part, part.local_names?.length ? 'Local names' : 'Add local name')}
+                    </div>
                     <div className="lookup-card-price">
                       <span className="lookup-card-mrp">{part.mrp === null ? '—' : `₹${wholeMoney(Number(part.mrp))}`}</span>
                       <span className="text-muted text-sm">MRP</span>
@@ -287,7 +319,11 @@ export default function PartsLookup() {
                   return (
                     <tr key={`${part.part_number}-${part.description}`} data-testid="lookup-row" data-fits={part.fits_3dx} data-type={part.part_type} data-machine={part.machine}>
                       <td><span className="pn-chip">{part.part_number}</span></td>
-                      <td style={{ minWidth: 220 }}>{part.description}</td>
+                      <td style={{ minWidth: 220 }}>
+                        <div>{part.description}</div>
+                        {nameChips(part)}
+                        <div style={{ marginTop: 4 }}>{namesButton(part, part.local_names?.length ? 'Local names' : 'Add local name')}</div>
+                      </td>
                       <td className="text-sm">{part.part_type}</td>
                       <td className="text-sm text-muted">{part.machine}</td>
                       <td>
@@ -342,6 +378,11 @@ export default function PartsLookup() {
             </div>
           )}
         </div>
+      )}
+
+      {naming && (
+        <LocalNamesDialog companyId={companyId} part={naming} onClose={() => setNaming(null)}
+          onChange={(names) => namesChanged(naming.part_number, names)} />
       )}
     </div>
   );

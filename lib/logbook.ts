@@ -11,7 +11,7 @@ export type LogKind = 'sales' | 'purchases' | 'stock' | 'expenses' | 'files' | '
 export const LOG_KINDS: Array<{ key: LogKind; label: string; subjects: string[] }> = [
   { key: 'sales', label: 'Sales & customers', subjects: ['invoice', 'invoices', 'quotation', 'quotations', 'sales', 'sales_returns', 'payment', 'payments_received', 'invoice_writeoffs', 'customers', 'job_cards'] },
   { key: 'purchases', label: 'Purchases & suppliers', subjects: ['purchase', 'purchase_orders', 'purchase_returns', 'supplier', 'supplier_payments', 'suppliers'] },
-  { key: 'stock', label: 'Parts & stock', subjects: ['products', 'stock_layers', 'inventory'] },
+  { key: 'stock', label: 'Parts & stock', subjects: ['products', 'stock_layers', 'inventory', 'reference'] },
   { key: 'expenses', label: 'Expenses', subjects: ['expense', 'expenses'] },
   { key: 'files', label: 'Bills, PDFs & Google Drive', subjects: ['bill', 'invoice_pdf', 'drive'] },
   { key: 'website', label: 'Website', subjects: ['catalog_products', 'catalog', 'catalog_leads'] },
@@ -34,7 +34,7 @@ const SUBJECT_NAMES: Record<string, string> = {
   sales_returns: 'Customer return', payment: 'Payment received', payments_received: 'Payment received',
   invoice_writeoffs: 'Write-off', customers: 'Customer', purchase: 'Purchase', purchase_orders: 'Purchase',
   purchase_returns: 'Return to supplier', supplier: 'Supplier', supplier_payments: 'Payment to supplier',
-  suppliers: 'Supplier', products: 'Part', stock_layers: 'Stock', inventory: 'Inventory', expense: 'Expense',
+  suppliers: 'Supplier', products: 'Part', stock_layers: 'Stock', inventory: 'Inventory', reference: 'Parts Lookup', expense: 'Expense',
   expenses: 'Expense', bill: 'Supplier bill', invoice_pdf: 'Bill PDF', drive: 'Google Drive',
   catalog_products: 'Website listing', catalog: 'Website', catalog_leads: 'Website enquiry', auth: 'Sign-in',
   users: 'Staff', company: 'Company', companies: 'Company', backup: 'Backup', money: 'Cash & bank', cheque: 'Cheque', job_cards: 'Job card',
@@ -50,6 +50,7 @@ const VERB_NAMES: Record<string, string> = {
   convert: 'turned into a bill', inbox_cleared: 'unused scans cleared', fitment: 'fitment',
   account: 'account', entry: 'entry', count: 'drawer counted', place: 'placed', cheque: 'cheque', entry_delete: 'entry deleted', failed: 'not recorded',
   pending: 'not yet cleared', cleared: 'cleared', bounced: 'bounced', cancelled: 'cancelled', returned: 'returned', book: 'book added', add: 'entered', edit_cheque: 'changed',
+  upload: 'price list loaded', local_name: 'local name',
 };
 
 /** "invoice.create" -> "Bill added". Unknown pairs fall back to the words themselves. */

@@ -34,8 +34,8 @@ export type ReferenceRecord = ReferenceInput & {
   fits_3dx: string;
 };
 
-/** A line as the Lookup screen shows it. */
-export type ReferencePart = Omit<ReferenceRecord, 'part_key' | 'search_key'>;
+/** A line as the Lookup screen shows it, with the shop's own names for the part (local_names). */
+export type ReferencePart = Omit<ReferenceRecord, 'part_key' | 'search_key'> & { local_names?: string[] };
 
 /** Lines sent to the server per request: well under the request size limit for a list this size. */
 export const IMPORT_CHUNK = 4000;
@@ -115,12 +115,27 @@ export function partKey(value: unknown): string {
   return String(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
-/** A line as stored, with its keys, part type, machine and 3DX fit worked out. */
-export function toReferenceRecord(input: ReferenceInput): ReferenceRecord {
+/** Text reduced like partKey, but keeping letters of every script (with their vowel signs), so a
+ *  local name typed in Hindi is kept whole. For English text and part numbers it is the same as
+ *  partKey. */
+export function wordKey(value: unknown): string {
+  return String(value ?? '').toUpperCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+}
+
+/** What a line is found by: its part number and description, then each local name of the part after
+ *  a "|". A search word never contains "|", so a word cannot match across the end of one name and the
+ *  start of the next. */
+export function searchKeyFor(part: { part_number: string; description: string }, localNames: readonly string[] = []): string {
+  return partKey(`${part.part_number} ${part.description}`) + localNames.map((name) => `|${wordKey(name)}`).join('');
+}
+
+/** A line as stored, with its keys, part type, machine and 3DX fit worked out. localNames are the
+ *  shop's own names for its part number, which the search also finds it by. */
+export function toReferenceRecord(input: ReferenceInput, localNames: readonly string[] = []): ReferenceRecord {
   return {
     ...input,
     part_key: partKey(input.part_number),
-    search_key: partKey(`${input.part_number} ${input.description}`),
+    search_key: searchKeyFor(input, localNames),
     part_type: partType(input.description),
     machine: machineFor(input.cat1, input.cat2),
     fits_3dx: fits3dx(input.cat1, input.cat2, input.description),
@@ -148,7 +163,7 @@ export function cleanReferenceInput(value: unknown): ReferenceInput | null {
 
 /** A search as the words every result must contain, each reduced like the search key. At most six. */
 export function searchWords(query: unknown): string[] {
-  const words = String(query ?? '').split(/\s+/).map(partKey).filter(Boolean);
+  const words = String(query ?? '').split(/\s+/).map(wordKey).filter(Boolean);
   return [...new Set(words)].slice(0, 6);
 }
 
@@ -159,6 +174,19 @@ export function searchWords(query: unknown): string[] {
 export function photoSearchUrl(part: { part_number: string; description?: string | null }): string {
   const words = `JCB ${part.part_number} ${String(part.description ?? '').replace(/\s+/g, ' ').trim()}`.trim();
   return `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(words)}`;
+}
+
+/** Local names a part may have. */
+export const MAX_LOCAL_NAMES = 10;
+/** The longest local name. */
+export const LOCAL_NAME_MAX = 60;
+
+/** The shop's own name for a part, the way it is said at the counter ("kamani", "bucket wala pin"),
+ *  tidied; null when it has no letter or digit in it. The owner asked for it (December 2026): "add the
+ *  option of different name as the items in the local slangs are called differently". */
+export function cleanLocalName(value: unknown): string | null {
+  const name = String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, LOCAL_NAME_MAX).trim();
+  return wordKey(name) ? name : null;
 }
 
 /** A list's name from its file name: "Oct_2026_Dealer_Price_List.xlsx" is "Oct 2026 Dealer Price List". */

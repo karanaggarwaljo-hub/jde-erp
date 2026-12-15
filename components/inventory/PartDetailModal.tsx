@@ -10,7 +10,8 @@
  */
 
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
-import { X, ArrowRight, AlertTriangle, Edit, Camera, Pencil, CopyPlus } from 'lucide-react';
+import Link from 'next/link';
+import { X, ArrowRight, AlertTriangle, Edit, Camera, Pencil, CopyPlus, Globe } from 'lucide-react';
 import { savePartFitment } from '@/lib/client-part-fitment';
 import { money } from '@/lib/money';
 import { looksLikeAnInventedCode } from '@/lib/detail-import';
@@ -295,6 +296,18 @@ export default function PartDetailModal({ companyId, productId, onOpenPart, onCl
                   </div>
                   {photoError && <p className="form-error" role="alert" style={{ marginTop: 8 }}>{photoError}</p>}
                   <input ref={photoInput} type="file" accept="image/*" hidden onChange={handlePhotoChosen} />
+                  {/* The owner (December 2026): there was no way from here to change what the website
+                      shows for a part. Its listing opens in the Website Catalog editor. */}
+                  {showing.websiteListing && (
+                    <div className="flex gap-2 items-center" style={{ flexWrap: 'wrap', marginTop: 10 }} data-testid="part-website-listing">
+                      <span className={`badge ${showing.websiteListing.live ? 'badge-success' : 'badge-muted'}`}>
+                        {showing.websiteListing.live ? 'On your website' : 'Website listing not live'}
+                      </span>
+                      <Link href={`/catalog-admin/${showing.websiteListing.id}`} className="btn btn-secondary btn-sm">
+                        <Globe size={14} /> Edit website listing
+                      </Link>
+                    </div>
+                  )}
                 </div>
               </section>
 

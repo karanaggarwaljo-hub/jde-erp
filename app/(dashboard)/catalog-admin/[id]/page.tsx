@@ -360,6 +360,17 @@ export default function CatalogAdminDetailPage() {
       <div className="card mb-6">
         <div className="card-header"><h3 className="card-title">Product Details</h3></div>
         <div className="p-4 flex flex-col gap-4">
+          {/* The owner (December 2026) found no way to edit a listing already on the website, and took
+              one off the website and put it back to get a change onto it. Every box here can be
+              changed while the listing is live; saving is all it takes. */}
+          {row.publication_status === 'published' && (
+            <div className="alert alert-info" role="status" data-testid="catalog-live-note">
+              <div>
+                <strong>This part is live on your website.</strong> Change anything below and press <strong>Save and update website</strong>.
+                The website shows the change within a minute. There is no need to unpublish it first.
+              </div>
+            </div>
+          )}
           {missing.length > 0 && (
             <div className="alert alert-danger" role="alert">Missing before publish: {missing.join(', ')}</div>
           )}
@@ -404,8 +415,14 @@ export default function CatalogAdminDetailPage() {
             <textarea className="form-input" rows={4} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
           <div>
-            <button className="btn btn-primary" disabled={savingFields} onClick={saveFields}>{savingFields ? 'Saving…' : 'Save Details'}</button>
-            {fieldsSaved && <span style={{ marginLeft: '10px', color: 'var(--color-success)', fontSize: '13px' }}>Saved.</span>}
+            <button className="btn btn-primary" disabled={savingFields} onClick={saveFields}>
+              {savingFields ? 'Saving…' : row.publication_status === 'published' ? 'Save and update website' : 'Save Details'}
+            </button>
+            {fieldsSaved && (
+              <span role="status" style={{ marginLeft: '10px', color: 'var(--color-success)', fontSize: '13px' }}>
+                {row.publication_status === 'published' ? 'Saved. The website shows it within a minute.' : 'Saved.'}
+              </span>
+            )}
           </div>
         </div>
       </div>

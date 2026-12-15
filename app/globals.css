@@ -2843,3 +2843,17 @@ a.chip { display: inline-block; text-decoration: none; }
   color: var(--amber-2); text-decoration: none; padding: 3px 8px; border-radius: var(--radius-md); background: var(--amber-tint);
 }
 .lookup-photo-link:hover { text-decoration: underline; }
+/* The shop's own names for a part (components/LocalNamesDialog.tsx). */
+.lookup-names { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.lookup-name-chip {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-2);
+  padding: 2px 8px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line-2);
+}
+.lookup-name-chip button { display: inline-flex; border: 0; background: none; padding: 0; color: var(--ink-3); cursor: pointer; }
+.lookup-name-chip button:hover { color: var(--rose); }
+.lookup-names-btn {
+  display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; font-size: 12px; font-weight: 600;
+  color: var(--ink-2); padding: 3px 8px; border-radius: var(--radius-md); background: var(--panel-2);
+  border: 1px solid var(--line-2); cursor: pointer;
+}
+.lookup-names-btn:hover { border-color: var(--line-3); color: var(--ink); }

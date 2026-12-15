@@ -2,6 +2,27 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-16 — Local names in Parts Lookup, and editing a listing that is on the website
+
+**Parts Lookup: local names.** You asked for a way to give parts the names they are called by locally.
+
+- Every part in Parts Lookup has an **Add local name** button. Type the name customers and mechanics
+  use, such as "kamani" or "bucket wala pin", in English or Hindi, and press **Add**. A part can have
+  up to 10 names, and you can remove one with its ×.
+- The **search finds the part by its local names**, so typing "bucket wala" finds the part you named
+  that. The names show on the part as **Also called**, in both Boxes and List view.
+- The names are kept by part number, so they **stay when you upload a new price list**.
+- Adding or removing a name is recorded in the Log Book.
+
+**Website Catalog: editing a live listing.** You said there was no way to edit a part that is
+already on the website. The editor always allowed it, but it did not look that way.
+
+- In the Website Catalog list, **Open** is now **Edit**, and the part's name opens it too.
+- On a listing that is live, a note says that you can change anything and press **Save and update
+  website**. The website shows the change within a minute, with no need to unpublish it first.
+- In **Stock**, a part's window now shows **On your website** with an **Edit website listing**
+  button when it has a listing.
+
 ## 2026-12-15 — Parts Lookup: a photo link on every part
 
 You asked for a link to the part's photos, so you can recognise a part quickly.

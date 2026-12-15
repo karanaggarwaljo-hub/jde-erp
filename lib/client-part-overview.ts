@@ -54,6 +54,8 @@ export type PartDetail = {
   catalogPhoto: string | null;
   /** What its Website Catalog listing says it fits, offered when the part itself says nothing. */
   catalogFitment?: string | null;
+  /** Its Website Catalog listing, to open and change what the website shows; live when published. */
+  websiteListing?: { id: string; live: boolean } | null;
 };
 
 /** Everything one part has and has done, in a single request. */
