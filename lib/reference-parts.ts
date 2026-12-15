@@ -152,6 +152,15 @@ export function searchWords(query: unknown): string[] {
   return [...new Set(words)].slice(0, 6);
 }
 
+/** Where to see photos of a part: an image search for its part number and description. The owner
+ *  asked for a photo link on each part "as it will be easy for me to identify the items quickly"
+ *  (December 2026). The JCB list itself has no pictures, and an image search on the exact JCB number
+ *  shows the part as dealers and sellers have photographed it. Opened by the owner's click only. */
+export function photoSearchUrl(part: { part_number: string; description?: string | null }): string {
+  const words = `JCB ${part.part_number} ${String(part.description ?? '').replace(/\s+/g, ' ').trim()}`.trim();
+  return `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(words)}`;
+}
+
 /** A list's name from its file name: "Oct_2026_Dealer_Price_List.xlsx" is "Oct 2026 Dealer Price List". */
 export function listNameFromFile(fileName: string): string {
   const name = fileName.replace(/\.[a-z0-9]+$/i, '').replace(/^[0-9a-f]{8}-/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();

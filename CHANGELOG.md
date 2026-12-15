@@ -2,6 +2,17 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-15 — Parts Lookup: a photo link on every part
+
+You asked for a link to the part's photos, so you can recognise a part quickly.
+
+- Every box in **Parts Lookup** now has a **See photos** link. It opens Google Images in a new tab,
+  searched for "JCB", the part number and its description (for example "JCB 811/50483 PIVOT PIN
+  50X250MM").
+- **List** view has a new **Photos** column with the same link.
+- If you stock the part and have added your own photo to it in Stock, that photo is shown in the box
+  as well.
+
 ## 2026-12-15 — Parts Lookup: the JCB price list as a reference
 
 You asked for a lookup to find any part in the JCB price list, kept as a reference and not added to Stock.
