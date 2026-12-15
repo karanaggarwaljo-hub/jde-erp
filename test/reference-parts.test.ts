@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fits3dx, machineFor, partType, PART_TYPES } from '../lib/part-types';
 import {
-  cleanAmount, cleanReferenceInput, findColumns, listNameFromFile, partKey, readReferenceSheet, searchWords, toReferenceRecord,
+  cleanAmount, cleanReferenceInput, findColumns, listNameFromFile, partKey, photoSearchUrl, readReferenceSheet, searchWords, toReferenceRecord,
 } from '../lib/reference-parts';
 
 /** Parts Lookup (December 2026): the JCB price list kept as a reference, never as stock. */
@@ -98,4 +98,13 @@ test('a list is named after its file', () => {
   assert.equal(listNameFromFile('Oct_2026_Dealer_Price_List_1.xlsx'), 'Oct 2026 Dealer Price List 1');
   assert.equal(listNameFromFile('830d75ba-Oct_2026_Dealer_Price_List_1.xlsx'), 'Oct 2026 Dealer Price List 1');
   assert.equal(listNameFromFile('.xlsx'), 'Price list');
+});
+
+/** "Attach the link where their photo is given, as it will be easy for me to identify the items quickly." */
+test('each part links to photos of it: an image search on its JCB number and description', () => {
+  const url = new URL(photoSearchUrl({ part_number: '332/Y7055', description: 'BOOMRAM-3DX  AS SUPPLIED' }));
+  assert.equal(url.origin + url.pathname, 'https://www.google.com/search');
+  assert.equal(url.searchParams.get('tbm'), 'isch', 'images');
+  assert.equal(url.searchParams.get('q'), 'JCB 332/Y7055 BOOMRAM-3DX AS SUPPLIED');
+  assert.equal(new URL(photoSearchUrl({ part_number: '32/925694' })).searchParams.get('q'), 'JCB 32/925694');
 });

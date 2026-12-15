@@ -2838,3 +2838,8 @@ a.chip { display: inline-block; text-decoration: none; }
   .lookup-card { padding: 10px; }
   .lookup-card-mrp { font-size: 15px; }
 }
+.lookup-photo-link {
+  display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; font-size: 12px; font-weight: 600;
+  color: var(--amber-2); text-decoration: none; padding: 3px 8px; border-radius: var(--radius-md); background: var(--amber-tint);
+}
+.lookup-photo-link:hover { text-decoration: underline; }

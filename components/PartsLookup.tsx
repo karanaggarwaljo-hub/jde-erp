@@ -11,17 +11,19 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, FileSearch, LayoutGrid, List, Search, Upload } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, ExternalLink, FileSearch, LayoutGrid, List, Search, Upload } from 'lucide-react';
 import { useCompanyTable } from '@/lib/useCompanyTable';
+import { usePartPhotos } from '@/lib/usePartPhotos';
+import PartPhoto from '@/components/PartPhoto';
 import { wholeMoney } from '@/lib/money';
 import { MACHINES, PART_TYPES } from '@/lib/part-types';
 import {
-  IMPORT_CHUNK, listNameFromFile, partKey, readReferenceSheet, type ReferencePart,
+  IMPORT_CHUNK, listNameFromFile, partKey, photoSearchUrl, readReferenceSheet, type ReferencePart,
 } from '@/lib/reference-parts';
 
 type ReferenceList = { id: string; name: string; file_name: string; row_count: number; created_at: string };
 type SearchResult = { list: ReferenceList | null; rows: ReferencePart[]; total: number; page: number; pageSize: number };
-type Product = { id: string; part_number: string; name: string; current_stock: number | string; other_numbers?: string[] | null; oem_number?: string | null };
+type Product = { id: string; part_number: string; name: string; current_stock: number | string; other_numbers?: string[] | null; oem_number?: string | null; image_url?: string | null };
 
 const FITS_CHOICES = [
   { value: '', label: 'Any machine model' },
@@ -43,6 +45,8 @@ const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { d
 
 export default function PartsLookup() {
   const { rows: products, activeCompany } = useCompanyTable<Product>('products');
+  // Your own photo of a part you stock, shown in its box (lib/usePartPhotos.ts).
+  const photoFor = usePartPhotos();
   const companyId = activeCompany?.id ?? '';
   const [query, setQuery] = useState('');
   const [partType, setPartType] = useState('');
@@ -238,8 +242,18 @@ export default function PartsLookup() {
                       {part.fits_3dx === 'Yes' && <span className="badge badge-success">Fits 3DX</span>}
                       {part.fits_3dx === 'Check (older 3D)' && <span className="badge badge-warning" title="Tagged for the older JCB 3D: check before selling it for a 3DX">Older 3D</span>}
                     </div>
-                    <div className="lookup-card-name" title={part.description}>{part.description || 'No description'}</div>
-                    <div className="lookup-card-meta">{part.part_type} · {part.machine}</div>
+                    <div className="flex gap-2" style={{ alignItems: 'flex-start' }}>
+                      {stocked && photoFor(stocked)?.url && <PartPhoto url={photoFor(stocked)?.url} name={stocked.name} size={44} />}
+                      <div style={{ minWidth: 0 }}>
+                        <div className="lookup-card-name" title={part.description}>{part.description || 'No description'}</div>
+                        <div className="lookup-card-meta">{part.part_type} · {part.machine}</div>
+                      </div>
+                    </div>
+                    {/* Pictures of the part, to know it on sight: an image search on its JCB number. */}
+                    <a className="lookup-photo-link" href={photoSearchUrl(part)} target="_blank" rel="noopener noreferrer"
+                      aria-label={`See photos of ${part.part_number}`}>
+                      <Camera size={13} aria-hidden="true" /> See photos <ExternalLink size={11} aria-hidden="true" />
+                    </a>
                     <div className="lookup-card-price">
                       <span className="lookup-card-mrp">{part.mrp === null ? '—' : `₹${wholeMoney(Number(part.mrp))}`}</span>
                       <span className="text-muted text-sm">MRP</span>
@@ -259,11 +273,11 @@ export default function PartsLookup() {
             </div>
           ) : (
           <div style={{ overflowX: 'auto' }}>
-            <table className="erp-table" style={{ minWidth: 980 }}>
+            <table className="erp-table" style={{ minWidth: 1060 }}>
               <thead>
                 <tr>
                   <th>Part no</th><th>Description</th><th>Part type</th><th>Machine</th><th>3DX</th>
-                  <th className="text-right">Dealer price (₹)</th><th className="text-right">MRP (₹)</th><th className="text-right">GST</th><th>HSN</th><th>In your Stock</th>
+                  <th className="text-right">Dealer price (₹)</th><th className="text-right">MRP (₹)</th><th className="text-right">GST</th><th>HSN</th><th>In your Stock</th><th>Photos</th>
                 </tr>
               </thead>
               <tbody>
@@ -290,6 +304,11 @@ export default function PartsLookup() {
                             ? <span className="badge badge-success" title={stocked.name}>{qty} in stock</span>
                             : <span className="text-muted" title={stocked.name}>In your list, 0 left</span>)
                           : <span className="text-muted">Not stocked</span>}
+                      </td>
+                      <td>
+                        <a className="lookup-photo-link" href={photoSearchUrl(part)} target="_blank" rel="noopener noreferrer" aria-label={`See photos of ${part.part_number}`}>
+                          <Camera size={13} aria-hidden="true" /> Photos
+                        </a>
                       </td>
                     </tr>
                   );
