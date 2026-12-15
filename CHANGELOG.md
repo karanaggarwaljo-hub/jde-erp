@@ -2,6 +2,23 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-15 — Parts Lookup: the JCB price list as a reference
+
+You asked for a lookup to find any part in the JCB price list, kept as a reference and not added to Stock.
+
+- **New screen: More → Parts Lookup.** Upload the price list once with **Upload a price list** (the
+  JCB Dealer Price List Excel file). Every part in it is kept, all 87,675, only as a reference:
+  nothing goes into Stock, bills or reports.
+- **Search** by part number, written any way (332/Y7055, 332-y7055), or by words, even where the list
+  runs them together ("pivot pin" finds PIVOTPIN). An exact part number comes first.
+- **Filter** by part type (Filters, Seals & Gaskets, Pins & Bushes and so on), by machine
+  (backhoe loader, excavator, telehandler...) and by **Fits the 3DX** or **Older 3D (check)**.
+- Each part is shown in its own **box**: part number, description, part type and machine, MRP,
+  dealer price, GST and HSN, a **Fits 3DX** tag, and whether you already stock it ("3 in stock",
+  "In your list, 0 left" or "Not stocked"). **List** shows the same as a table.
+- When JCB sends a new list, upload it the same way: it replaces the old one only once it has fully
+  loaded, so a failed upload never leaves the screen empty.
+
 ## 2026-12-14 — Freight paid separately, shared over the items
 
 You asked for a way to enter freight by hand when it is not on the bill, shared among the items by

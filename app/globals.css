@@ -2812,3 +2812,29 @@ a.chip { display: inline-block; text-decoration: none; }
   .cheque-row > input[type='date'] { grid-column: 2 / 5; grid-row: 2; }
   .cheque-row-head { display: none; }
 }
+
+/* Parts Lookup: each part in its own small box (components/PartsLookup.tsx). The owner asked for
+   the results to be "a little boxy" rather than one long table; the table stays as the List view. */
+.lookup-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; padding: 4px 16px 16px; }
+.lookup-card {
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius-lg);
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; box-shadow: var(--sh-1);
+  transition: border-color var(--transition-fast);
+}
+.lookup-card:hover { border-color: var(--line-3); }
+.lookup-card.is-stocked { border-color: var(--em-line); }
+.lookup-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.lookup-card-top .pn-chip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.lookup-card-name {
+  font-weight: 600; color: var(--ink); font-size: 13.5px; line-height: 1.3; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.lookup-card-meta { font-size: 12px; color: var(--ink-3); line-height: 1.35; }
+.lookup-card-price { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 8px; border-top: 1px dashed var(--line-2); }
+.lookup-card-mrp { font-size: 17px; font-weight: 700; color: var(--ink); }
+.lookup-card-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .lookup-grid { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 8px; padding: 4px 12px 12px; }
+  .lookup-card { padding: 10px; }
+  .lookup-card-mrp { font-size: 15px; }
+}
