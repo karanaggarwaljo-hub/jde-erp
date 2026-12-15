@@ -30,6 +30,7 @@ const searchTargets = [
   { label: 'Bills & Invoices', detail: 'Bills given and supplier bills kept', href: '/documents', keywords: 'bill invoice pdf document supplier bill download print' },
   { label: 'Cheques', detail: 'Cheques given and received', href: '/cheques', keywords: 'cheque check bank' },
   { label: 'What to Order', detail: 'A list of parts to buy', href: '/stock-planning', keywords: 'what to order reorder stock planning requirement low' },
+  { label: 'Parts Lookup', detail: 'Find a part in the JCB price list', href: '/lookup', keywords: 'lookup look up find search price list jcb dnp mrp reference catalogue part number' },
   { label: 'Log Book', detail: 'Who did what, and when', href: '/logbook', keywords: 'log book audit history who' },
   { label: 'Website Catalog', detail: 'Your parts on your website', href: '/catalog-admin', keywords: 'website catalog catalogue online publish' },
   { label: 'Settings', detail: 'Company details, people, backups', href: '/settings', keywords: 'settings company users people backup drive' },

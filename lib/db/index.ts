@@ -8,6 +8,7 @@ import { listingFitment, type PartFitmentResult } from '../part-fitment';
 import { publicPhotos } from '../blog';
 import { formatLabel } from '../blog-formats';
 import type { SiteHit, VisitRow } from '../site-visits';
+import type { ReferencePart, ReferenceRecord } from '../reference-parts';
 
 export type { TableName };
 
@@ -2413,4 +2414,106 @@ export async function getMoneyEntry(companyId: string, id: string): Promise<impo
   const { data, error } = await getClient().from('jde_money_entries').select('*').eq('company_id', companyId).eq('id', id).maybeSingle();
   if (error) throw error;
   return (data as import('../money-book').MoneyEntryRow | null) ?? null;
+}
+
+// ─── Parts Lookup: a supplier's price list kept as a reference, never stock ──────────────────────
+// (scripts/reference-price-lists.sql, lib/reference-parts.ts)
+
+export type ReferenceList = { id: string; name: string; file_name: string; row_count: number; created_at: string };
+
+const REFERENCE_COLUMNS = 'part_number, description, dealer_price, retail_price, mrp, hsn_code, gst_percent, cat1, cat2, part_type, machine, fits_3dx';
+
+/** The company's price list in use: the newest one whose upload finished. */
+export async function activeReferenceList(companyId: string): Promise<ReferenceList | null> {
+  const { data, error } = await getClient()
+    .from('jde_reference_lists')
+    .select('id, name, file_name, row_count, created_at')
+    .eq('company_id', companyId)
+    .eq('status', 'active')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as ReferenceList | null) ?? null;
+}
+
+export type ReferenceSearch = {
+  /** Every word must be in the part number and description (lib/reference-parts.ts searchWords). */
+  words: string[];
+  partType?: string;
+  /** A machine name; "Backhoe loader" also finds "Backhoe loader (3DX)". */
+  machine?: string;
+  fits?: string;
+  offset: number;
+  limit: number;
+};
+
+/** One page of a price list's parts that match a search, and how many match in all. */
+export async function searchReferenceParts(listId: string, search: ReferenceSearch): Promise<{ rows: ReferencePart[]; total: number }> {
+  let query = getClient().from('jde_reference_parts').select(REFERENCE_COLUMNS, { count: 'exact' }).eq('list_id', listId);
+  for (const word of search.words) query = query.ilike('search_key', `%${word}%`);
+  if (search.partType) query = query.eq('part_type', search.partType);
+  if (search.machine) query = query.ilike('machine', `${search.machine}%`);
+  if (search.fits) query = query.eq('fits_3dx', search.fits);
+  const { data, error, count } = await query.order('part_key').range(search.offset, search.offset + search.limit - 1);
+  if (error) throw error;
+  return { rows: (data ?? []) as unknown as ReferencePart[], total: count ?? 0 };
+}
+
+/** The parts whose part number is exactly this one (letters and digits only), for the top of a search. */
+export async function referencePartsByKey(listId: string, key: string): Promise<ReferencePart[]> {
+  const { data, error } = await getClient().from('jde_reference_parts').select(REFERENCE_COLUMNS).eq('list_id', listId).eq('part_key', key).limit(5);
+  if (error) throw error;
+  return (data ?? []) as unknown as ReferencePart[];
+}
+
+/** Starts loading a new price list. It is not used until finishReferenceList swaps it in. */
+export async function createReferenceList(companyId: string, name: string, fileName: string, uploadedBy: string): Promise<string> {
+  const { data, error } = await getClient()
+    .from('jde_reference_lists')
+    .insert({ company_id: companyId, name, file_name: fileName, uploaded_by: uploadedBy, status: 'loading' })
+    .select('id')
+    .single();
+  if (error) throw error;
+  return String((data as { id: string }).id);
+}
+
+/** A list that is still loading, when it belongs to this company. */
+export async function loadingReferenceList(companyId: string, listId: string): Promise<{ id: string; name: string } | null> {
+  const { data, error } = await getClient()
+    .from('jde_reference_lists')
+    .select('id, name')
+    .eq('company_id', companyId)
+    .eq('id', listId)
+    .eq('status', 'loading')
+    .maybeSingle();
+  if (error) throw error;
+  return (data as { id: string; name: string } | null) ?? null;
+}
+
+/** Adds lines to a list that is loading, a thousand at a time. */
+export async function insertReferenceParts(companyId: string, listId: string, records: ReferenceRecord[]): Promise<void> {
+  for (let at = 0; at < records.length; at += 1000) {
+    const batch = records.slice(at, at + 1000).map((record) => ({ ...record, list_id: listId, company_id: companyId }));
+    const { error } = await getClient().from('jde_reference_parts').insert(batch);
+    if (error) throw error;
+  }
+}
+
+/** Swaps a fully loaded list in for the company's old one, which is deleted with its parts (and so
+ *  is any earlier upload that never finished). Returns how many parts the new list holds. */
+export async function finishReferenceList(companyId: string, listId: string): Promise<number> {
+  const client = getClient();
+  const { count, error: countError } = await client.from('jde_reference_parts').select('id', { count: 'exact', head: true }).eq('list_id', listId);
+  if (countError) throw countError;
+  const rowCount = count ?? 0;
+  const { error: updateError } = await client
+    .from('jde_reference_lists')
+    .update({ status: 'active', row_count: rowCount })
+    .eq('company_id', companyId)
+    .eq('id', listId);
+  if (updateError) throw updateError;
+  const { error: deleteError } = await client.from('jde_reference_lists').delete().eq('company_id', companyId).neq('id', listId);
+  if (deleteError) throw deleteError;
+  return rowCount;
 }
