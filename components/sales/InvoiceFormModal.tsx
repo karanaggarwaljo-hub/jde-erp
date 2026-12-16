@@ -23,7 +23,7 @@
 import { PLACE_OF_SUPPLY_OPTIONS } from '@/lib/gst-supply';
 import { INVOICE_NUMBER_MAX } from '@/lib/invoice-number';
 import GstinCheck from '@/components/GstinCheck';
-import { gstStatusWarning } from '@/lib/gstin';
+import { checkGstin, cleanGstin, gstStatusWarning } from '@/lib/gstin';
 import { useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import MoneyPicker from '@/components/money/MoneyPicker';
 import type { MoneyChoice } from '@/lib/money-book';
@@ -111,6 +111,8 @@ export type InvoiceFormModalProps = {
   lastSold: Map<string, LastSold>;
   setShowInvoiceModal: (open: boolean) => void;
   setShowAddCustomer: (open: boolean) => void;
+  /** Opens the new-customer form with this GST number, which fills in the rest from the GST records. */
+  startNewCustomer?: (gstin: string) => void;
   saveInvoice: (event: FormEvent) => void;
   saveDraftInvoice: () => void;
 };
@@ -132,7 +134,7 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
     editingInvoice, setEditingInvoice, editingDraft, invoiceError, savingInvoice, savingDraft,
     selectedCustomer, creditSaleNeedsCustomer, partOptions, customers, placeOfSupply, halfGstPercent, supplyKind, localTax,
     placeOfSupplyCode, setPlaceOfSupplyChoice, dispatch, setDispatch, notice,
-    lastSold, setShowInvoiceModal, setShowAddCustomer, saveInvoice, saveDraftInvoice, rememberPartName, quickAddPart, tracksGstStatus = true,
+    lastSold, setShowInvoiceModal, setShowAddCustomer, startNewCustomer, saveInvoice, saveDraftInvoice, rememberPartName, quickAddPart, tracksGstStatus = true,
   } = props;
   // Settings → Companies can switch customers' GST status off; then there is nothing to warn about.
   const gstWarning = tracksGstStatus ? gstStatusWarning(selectedCustomer) : null;
@@ -168,6 +170,28 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
   // A part not in Stock yet: what was typed in the search box while the "new part" dialog is open,
   // null while it is closed. Saved, the part goes on the bill like any other part.
   const [quickAdd, setQuickAdd] = useState<string | null>(null);
+  // A GST number typed on the bill: a saved customer with it is chosen; a new one opens the customer
+  // form, which fills in the name and address from the GST records (the owner, December 2026).
+  const [gstTyped, setGstTyped] = useState('');
+  const [gstNote, setGstNote] = useState('');
+  const typeGst = (value: string) => {
+    const typed = value.toUpperCase();
+    setGstTyped(typed);
+    setGstNote('');
+    const checked = checkGstin(typed);
+    if (checked.status !== 'ok') return;
+    const saved = customers.find((c) => cleanGstin(c.gstin) === checked.gstin);
+    setGstTyped('');
+    if (saved) {
+      setCustomer(saved.name);
+      setGstNote(`${checked.gstin} is ${saved.name}: filled in from your saved customer.`);
+    } else if (startNewCustomer) {
+      startNewCustomer(checked.gstin);
+    } else {
+      setShowAddCustomer(true);
+    }
+  };
+  const gstTypedCheck = checkGstin(gstTyped);
   const pickerBox = useRef<HTMLDivElement>(null);
   // Back to the search box once the dialog has gone, ready for the next part.
   const backToPicker = () => window.setTimeout(() => pickerBox.current?.querySelector('input')?.focus(), 0);
@@ -208,6 +232,10 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
                 <select className="form-input form-select" value={customer} onChange={(event) => setCustomer(event.target.value)}><option value="">Walk-in Sale (no customer)</option>{customers.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}</select>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowAddCustomer(true)}>+ New</button>
               </div>
+              <input className="form-input" style={{ marginTop: 6 }} aria-label="Customer GST number" autoComplete="off" maxLength={20}
+                placeholder="Or type the customer's GST number" value={gstTyped} onChange={(event) => typeGst(event.target.value)} />
+              {gstTypedCheck.status === 'wrong' && gstTypedCheck.gstin.length >= 15 && <span className="text-danger text-sm" role="alert">Wrong GSTIN. {gstTypedCheck.problem}</span>}
+              {gstNote && <span className="text-success text-sm" role="status">{gstNote}</span>}
               {/* Both of these are fields on the customer record itself — nothing is inferred. */}
               {selectedCustomer ? (
                 <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>

@@ -498,6 +498,7 @@ export default function CustomersPage() {
       {editingCustomer && (
         <AddCustomerModal
           customer={editingCustomer}
+          existingCustomers={customers}
           onClose={() => setEditingCustomer(null)}
           onSave={(data) => updateCustomer(editingCustomer.id, data)}
           onCreated={(customer) => { setEditingCustomer(null); setFeedback(`${customer.name} updated. Bills show the new details next time they are opened.`); }}
@@ -505,6 +506,7 @@ export default function CustomersPage() {
       )}
       {showModal && (
         <AddCustomerModal
+          existingCustomers={customers}
           onClose={() => setShowModal(false)}
           onSave={create}
           onCreated={(customer) => { setShowModal(false); setFeedback(`${customer.name} added to the customer directory.`); }}
