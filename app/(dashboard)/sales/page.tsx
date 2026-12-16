@@ -207,6 +207,8 @@ export default function SalesPage() {
   const [search, setSearch] = useState('');
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
   const [showAddCustomer, setShowAddCustomer] = useState(false);
+  // A GST number typed on the bill for a customer not saved yet: the new-customer form starts with it.
+  const [newCustomerGstin, setNewCustomerGstin] = useState('');
   const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
   const [viewingInvoice, setViewingInvoice] = useState<Invoice | null>(null);
   // Putting a bill right: goods came back, the bill is cancelled, or it is deleted. One window
@@ -1932,7 +1934,9 @@ Save it anyway?`,
               ? `${activeJob.job.job_no} · ${activeJob.job.machine || 'repair job'}: add any last parts and the labour, say whether it is paid, then press ${activeJob.job.invoice_id ? 'Confirm Invoice' : 'Create Invoice'} to bill the whole job.`
               : `${activeJob.job.job_no} · ${activeJob.job.machine || 'repair job'}: add the parts taken, then press ${activeJob.job.invoice_id ? 'Save & Keep as Draft' : 'Save as Draft'}. Nothing is billed until the job is finished.`
             : undefined}
-          setShowInvoiceModal={setShowInvoiceModal} setShowAddCustomer={setShowAddCustomer}
+          setShowInvoiceModal={setShowInvoiceModal}
+          setShowAddCustomer={(open) => { setNewCustomerGstin(''); setShowAddCustomer(open); }}
+          startNewCustomer={(gstin) => { setNewCustomerGstin(gstin); setShowAddCustomer(true); }}
           saveInvoice={saveInvoice} saveDraftInvoice={saveDraftInvoice}
           rememberPartName={rememberPartName}
           quickAddPart={quickAddPart}
@@ -1942,9 +1946,11 @@ Save it anyway?`,
 
       {showAddCustomer && (
         <AddCustomerModal
-          onClose={() => setShowAddCustomer(false)}
+          initialGstin={newCustomerGstin}
+          existingCustomers={customers}
+          onClose={() => { setShowAddCustomer(false); setNewCustomerGstin(''); }}
           onSave={createCustomer}
-          onCreated={(newCustomer) => { setCustomer(newCustomer.name); setShowAddCustomer(false); }}
+          onCreated={(newCustomer) => { setCustomer(newCustomer.name); setShowAddCustomer(false); setNewCustomerGstin(''); }}
         />
       )}
 

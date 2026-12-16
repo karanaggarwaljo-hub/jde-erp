@@ -2,6 +2,32 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-16 — Type a customer's GST number and their details fill in
+
+You asked for the customer's details to fill in on the bill from their GST number, as other billing
+software does.
+
+- **On a bill**, under Customer, there is a new box: **Or type the customer's GST number**.
+  - A customer you have **already saved** is chosen at once, with their address, and the place of
+    supply follows their state.
+  - A **new** GST number opens **Add Customer Account** with the number filled in. The **name, Bill
+    To address (with state and PIN code) and GST status** then fill in by themselves from the GST
+    records. Press **Save Customer** and the customer is on the bill.
+  - A mistyped number says so straight away.
+- **On the Customers page**, the GST number is now the first box of Add a customer, and fills in the
+  rest the same way. If that GST number is already saved for another customer, it says so instead,
+  so you don't add the same customer twice.
+- Only boxes that are still empty are filled, so nothing you typed is lost. The GST records' legal
+  name is used; **Use the trade name** swaps in the shop name when they have one.
+- A GST number that is **cancelled or suspended** in the GST records is shown in yellow, with a
+  warning to check before giving a GST bill.
+- **What it costs:** the details come from gstinapi.in, a GST data service. It gives up to 75 free
+  lookups (no card needed), then packs from ₹199 for 250. One lookup is used only for a new GST
+  number; a saved customer, a mistyped number or a failed lookup uses none. The form shows how many
+  free lookups are left, and each lookup is written in the Log Book.
+- **To switch it on:** add the key from gstinapi.in in Vercel as `GSTIN_API_KEY`, then redeploy.
+  Until then, everything else above works and the name and address are typed by hand.
+
 ## 2026-12-16 — Local names in Parts Lookup, and editing a listing that is on the website
 
 **Parts Lookup: local names.** You asked for a way to give parts the names they are called by locally.
