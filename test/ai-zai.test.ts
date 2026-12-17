@@ -140,3 +140,25 @@ test('when Z.ai fails with a 400, the next service still answers', async () => {
     markHealthy('zai');
   }
 });
+
+test('"temporarily overloaded" (1305) is asked once more after a short pause, and only once', () => withKey(async () => {
+  const overloaded = fail(429, '1305', 'The service may be temporarily overloaded, please try again later');
+  await withFetch([overloaded, ok('{"name":"Bush"}')], async (sent) => {
+    const started = Date.now();
+    const result = await zaiProvider.generateJson(request, signal);
+    assert.equal(JSON.parse(result.text).name, 'Bush');
+    assert.equal(sent.length, 2);
+    assert.ok(Date.now() - started >= 1900, 'waits before asking again');
+  });
+  await withFetch([overloaded, overloaded], async (sent) => {
+    await assert.rejects(zaiProvider.generateJson(request, signal), (error: { kind: string }) => error.kind === 'transient');
+    assert.equal(sent.length, 2, 'never a third time');
+  });
+  const controller = new AbortController();
+  await withFetch([overloaded], async (sent) => {
+    const asked = zaiProvider.generateJson(request, controller.signal);
+    setTimeout(() => controller.abort(new Error('someone else answered')), 50);
+    await assert.rejects(asked, /someone else answered/);
+    assert.equal(sent.length, 1, 'a request given up on is not sent again');
+  });
+}));

@@ -11,9 +11,9 @@
  * sent, and checking what arrives.
  */
 
-/** Pages read from one PDF. A supplier bill is one or two pages; a parts list can run longer, and
- *  the AI services accept up to five pictures in one request. */
-export const MAX_SCAN_PAGES = 4;
+/** Pages read from one PDF. A supplier bill is one or two pages. Three is the most Groq's picture
+ *  model (Qwen 3.8) takes in one request, and Groq is the quickest backup when Google is busy. */
+export const MAX_SCAN_PAGES = 3;
 
 /** What one request may carry, in base64 characters: the platform refuses a body over about 4.5MB,
  *  so the PDF and its pictures together stay under this. */
