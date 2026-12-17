@@ -5,6 +5,7 @@ import { recordAudit } from '@/lib/audit-log';
 import { isBillMimeType, isFileHash, keepBill } from '@/lib/purchase-bills';
 import { generateJson } from '@/lib/ai/generate';
 import { aiScanErrorResponse } from '@/lib/ai/scan-error';
+import { cleanScanPages, pagesNote } from '@/lib/scan-pages';
 
 export const dynamic = 'force-dynamic';
 // Reading a document is the slowest AI call in the app — the layer allows a provider 45s for an
@@ -84,6 +85,8 @@ export async function POST(request: Request) {
   // Kept in scope for the catch block, which gives PDFs their own advice — they are the one
   // file type with no backup provider to fall back to.
   let mimeType = '';
+  // What the AI was given: the page pictures when a PDF came with them, else the file itself.
+  let readAs = '';
 
   try {
     const body = await request.json();
@@ -105,15 +108,18 @@ export async function POST(request: Request) {
       }
     }
 
-    // A photographed invoice can fall back to the backup provider; a PDF cannot — only Gemini
-    // reads those — so a PDF scan while Gemini is down fails with the message below rather than
-    // silently producing nothing.
+    // A PDF comes with pictures of its pages, drawn in the browser (lib/scan-pages.ts): the AI
+    // reads those, so Groq and GLM can take a PDF bill when Google is busy, as they do a photo.
+    // The PDF itself is still what is kept as the bill below. Without pictures (a PDF that could
+    // not be drawn), only Google reads it, and its failure gets the message in lib/ai/scan-error.
+    const pages = cleanScanPages(body.pages);
+    readAs = pages.length ? pages[0].mimeType : mimeType;
     const { data } = await generateJson({
       system: SYSTEM_PROMPT,
-      prompt: 'Extract the purchase order / supplier invoice details from this document.',
+      prompt: `Extract the purchase order / supplier invoice details from this document.${pagesNote(pages.length)}`,
       schema: SCAN_JSON_SCHEMA,
       schemaName: 'purchase_document',
-      attachments: [{ base64, mimeType }],
+      attachments: pages.length ? pages : [{ base64, mimeType }],
     });
 
     // The bill itself is kept, so it can be opened from the purchase later on any device and go
@@ -141,6 +147,6 @@ export async function POST(request: Request) {
     return Response.json(data);
   } catch (error) {
     console.error('purchases/import-scan failed:', error);
-    return aiScanErrorResponse(error, mimeType, 'Unknown error scanning document.');
+    return aiScanErrorResponse(error, readAs || mimeType, 'Unknown error scanning document.');
   }
 }

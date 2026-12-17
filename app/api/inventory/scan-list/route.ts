@@ -1,5 +1,6 @@
 import { generateJson } from '@/lib/ai/generate';
 import { aiScanErrorResponse } from '@/lib/ai/scan-error';
+import { cleanScanPages, pagesNote } from '@/lib/scan-pages';
 
 export const dynamic = 'force-dynamic';
 // Reading a document is the slowest AI call in the app — the layer allows a provider 45s for an
@@ -58,6 +59,7 @@ const SYSTEM_PROMPT =
 
 export async function POST(request: Request) {
   let mimeType = '';
+  let readAs = '';
   try {
     const body = await request.json();
     const { base64 } = body;
@@ -66,17 +68,21 @@ export async function POST(request: Request) {
       return Response.json({ error: 'Missing file data.' }, { status: 400 });
     }
 
+    // A PDF comes with pictures of its pages (lib/scan-pages.ts), which every photo-reading AI can
+    // read, not only Google.
+    const pages = cleanScanPages(body.pages);
+    readAs = pages.length ? pages[0].mimeType : mimeType;
     const { data } = await generateJson({
       system: SYSTEM_PROMPT,
-      prompt: 'Extract every part listed in this document.',
+      prompt: `Extract every part listed in this document.${pagesNote(pages.length)}`,
       schema: LIST_JSON_SCHEMA,
       schemaName: 'inventory_list',
-      attachments: [{ base64, mimeType }],
+      attachments: pages.length ? pages : [{ base64, mimeType }],
     });
 
     return Response.json(data);
   } catch (error) {
     console.error('inventory/scan-list failed:', error);
-    return aiScanErrorResponse(error, mimeType, 'Unknown error reading this document.');
+    return aiScanErrorResponse(error, readAs || mimeType, 'Unknown error reading this document.');
   }
 }

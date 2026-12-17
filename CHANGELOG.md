@@ -2,6 +2,20 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-17 — A PDF bill scans even when Google's AI is busy
+
+You sent a screenshot: scanning a PDF bill said "Reading a PDF needs Google's AI, and it is not
+available right now". Google had not answered in time, and the other AI services cannot open a PDF.
+
+- **The ERP now turns each page of a PDF into a picture before scanning it**, in your browser, in
+  under a second. The AI reads the pictures, so when Google is busy, Groq or GLM reads the bill
+  instead, exactly as they already did for a photo of a bill.
+- Up to 4 pages are read, together, as one bill.
+- The PDF itself is still what is kept as the bill, in Bills & Invoices and Google Drive.
+- The same applies to **Stock → upload a list** when the list is a PDF.
+- Only if a PDF cannot be drawn in the browser does the scan fall back to Google alone, and then
+  the old message (take a photo instead, or try again in a few minutes) still appears.
+
 ## 2026-12-16 — Type a customer's GST number and their details fill in
 
 You asked for the customer's details to fill in on the bill from their GST number, as other billing

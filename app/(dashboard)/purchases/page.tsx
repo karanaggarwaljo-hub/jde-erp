@@ -37,6 +37,8 @@ import { parseJsonOrThrow } from '@/lib/parseJsonOrThrow';
 import { createPart } from '@/lib/client-inventory';
 import { amountReceived } from '@/lib/invoice-totals';
 import { resizeImageForUpload, DOCUMENT_SCAN_DIMENSION } from '@/lib/imageResize';
+import { pdfPageImages } from '@/lib/pdf-pages';
+import type { PageImage } from '@/lib/scan-pages';
 import {
   NEW_PART,
   type ImportLineReview,
@@ -679,6 +681,9 @@ export default function PurchasesPage() {
         // refused outright.
         let base64: string;
         let mimeType: string;
+        // A PDF is also sent as pictures of its pages, so the backup AIs can read it when Google
+        // is busy (lib/scan-pages.ts). The PDF itself is what is kept as the bill.
+        let pages: PageImage[] = [];
         if (file.type === 'application/pdf') {
           // A PDF can't be redrawn through a canvas the way an image can, so there is nothing to
           // shrink — say so plainly instead of letting it fail with an unexplained error.
@@ -689,6 +694,7 @@ export default function PurchasesPage() {
           }
           base64 = await fileToBase64(file);
           mimeType = file.type;
+          pages = await pdfPageImages(file, base64.length);
         } else {
           ({ base64, mimeType } = await resizeImageForUpload(file, { maxDimension: DOCUMENT_SCAN_DIMENSION }));
         }
@@ -696,7 +702,7 @@ export default function PurchasesPage() {
         const res = await fetch('/api/purchases/import-scan', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ base64, mimeType, fileHash, fileName: file.name, companyId: activeCompany?.id }),
+          body: JSON.stringify({ base64, mimeType, pages, fileHash, fileName: file.name, companyId: activeCompany?.id }),
         });
         const data = (await parseJsonOrThrow(res, 'Failed to scan document.')) as { items?: unknown; supplier_name?: string; supplier_gstin?: string; supplier_phone?: string; supplier_email?: string; supplier_invoice_no?: string; bill_gst_percent?: unknown; prices_include_gst?: unknown; bill_total?: unknown; bill_discount?: unknown; other_charges?: unknown };
 
