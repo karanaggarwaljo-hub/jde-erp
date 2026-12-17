@@ -2,6 +2,20 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-17 — Groq reads bills again
+
+You sent a screenshot: "No AI service could answer: Groq no longer offers the model it is set to use,
+Z.ai (GLM) could not be reached, Google could not be reached."
+
+- **Groq:** Groq retired the picture-reading model the ERP used (Qwen 3.6) on 14 September 2026,
+  so every bill photo or PDF sent to Groq had been failing. It now uses Groq's replacement, **Qwen
+  3.8**, which reads bills the same way. Groq is the quickest of your free AIs, so scans should
+  rarely fail now when Google is busy.
+- **GLM (Z.ai):** its free picture model sometimes says "temporarily overloaded" for a moment. The
+  ERP now waits 2 seconds and asks once more before moving on.
+- **Google** was simply overloaded at that moment ("high demand"); nothing to change on our side.
+- A PDF bill is now read up to its first **3 pages** (the most Groq's model accepts at once).
+
 ## 2026-12-17 — A PDF bill scans even when Google's AI is busy
 
 You sent a screenshot: scanning a PDF bill said "Reading a PDF needs Google's AI, and it is not

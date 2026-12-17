@@ -58,6 +58,29 @@ export function missingFields(text: string, schema: Record<string, unknown>): st
 
 type ChatContent = string | ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[];
 
+/** How long to wait before asking Z.ai once more after "temporarily overloaded". */
+export const ZAI_OVERLOAD_RETRY_MS = 2000;
+
+/** Z.ai's own error code from an error answer ("1305"), or '' when there is none. */
+async function zaiErrorCode(response: Response): Promise<string> {
+  try {
+    const parsed = (await response.json()) as { error?: { code?: unknown } };
+    return String(parsed?.error?.code ?? '');
+  } catch {
+    return '';
+  }
+}
+
+/** Waits, unless the request is given up on first. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) { reject(signal.reason ?? new Error('aborted')); return; }
+    const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
+    const onAbort = () => { clearTimeout(timer); reject(signal.reason ?? new Error('aborted')); };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export const zaiProvider: AiProvider = {
   name: 'zai',
 
@@ -83,27 +106,36 @@ export const zaiProvider: AiProvider = {
     const shape = `Reply with one JSON object only, no other text, matching this JSON Schema:\n${JSON.stringify(request.schema)}`;
     const system = [request.system ?? '', shape].filter(Boolean).join('\n\n');
 
+    const send = () => fetch(ENDPOINT, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.ZAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: userContent },
+        ],
+        response_format: { type: 'json_object' },
+        thinking: { type: 'disabled' },
+        max_tokens: 8192,
+        temperature: 0.2,
+      }),
+      signal,
+    });
+
     let response: Response;
     try {
-      response = await fetch(ENDPOINT, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${process.env.ZAI_API_KEY}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: userContent },
-          ],
-          response_format: { type: 'json_object' },
-          thinking: { type: 'disabled' },
-          max_tokens: 8192,
-          temperature: 0.2,
-        }),
-        signal,
-      });
+      response = await send();
+      // The free model answers "temporarily overloaded" (1305) at busy times, often only for a
+      // moment; on 17 December 2026 it did so within two seconds of a bill scan, leaving Google
+      // alone. One more try after a short pause, before giving up on Z.ai for this request.
+      if (response.status === 429 && (await zaiErrorCode(response.clone())) === '1305') {
+        await pause(ZAI_OVERLOAD_RETRY_MS, signal);
+        response = await send();
+      }
     } catch (error) {
       // Network drop, or the gateway's own timeout aborting us.
       throw new AiProviderError(error instanceof Error ? error.message : String(error), classifyError(error), 'zai');
