@@ -38,6 +38,8 @@ import { createPart } from '@/lib/client-inventory';
 import { amountReceived } from '@/lib/invoice-totals';
 import { resizeImageForUpload, DOCUMENT_SCAN_DIMENSION } from '@/lib/imageResize';
 import { pdfPageImages } from '@/lib/pdf-pages';
+import { jcbNumberIn, looksLikeCodeOnly, nameFromSupplierCode, referenceFor } from '@/lib/supplier-code-name';
+import { partKey } from '@/lib/reference-parts';
 import type { PageImage } from '@/lib/scan-pages';
 import {
   NEW_PART,
@@ -478,6 +480,17 @@ export default function PurchasesPage() {
       || (separatorIndex > 0 ? trimmed.slice(0, separatorIndex).trim() : '');
     const name = separatorIndex > 0 && !documentPartNumber ? trimmed.slice(separatorIndex + 3).trim() : trimmed;
 
+    // A scanned bill that prints an item only as a supplier's code (KRISHNA HYDRAULICS' NOK seal kits:
+    // "JCB-3DX-2021-22-STAB-400/03292-045-065-PR") would make a part named by that code. Read with the
+    // JCB price list in Parts Lookup it becomes "Stabilizer Seal Kit (3DX 2021-22)", part number
+    // 400/03292, with the code kept as an other number (lib/supplier-code-name.ts).
+    const codeOnly = source && looksLikeCodeOnly(name) && (!documentPartNumber || partKey(documentPartNumber) === partKey(name))
+      ? (documentPartNumber || name) : '';
+    const jcbNumber = codeOnly ? jcbNumberIn(codeOnly) : null;
+    const readable = codeOnly && jcbNumber
+      ? nameFromSupplierCode(codeOnly, await referenceFor(activeCompany?.id ?? '', jcbNumber))
+      : null;
+
     // A code already on the shelf means this IS that part, whatever the supplier called it on this
     // document. Reusing it is the whole point of a part number; creating a second part with the
     // same code is how five different things ended up sharing SP-239.
@@ -486,8 +499,8 @@ export default function PurchasesPage() {
     // own, because each brand keeps its own stock and cost.
     // Unless the owner said on the review screen that this is a part not on file yet, such as a new
     // brand of a number already stocked: then it is made, whatever shares its number.
-    if (partNumber && !forceNew) {
-      const sameCode = knownProducts.filter((p) => hasNumber(p, partNumber));
+    for (const number of partNumber && !forceNew ? [partNumber, readable?.partNumber ?? ''].filter(Boolean) : []) {
+      const sameCode = knownProducts.filter((p) => hasNumber(p, number));
       const documentBrand = brandKey(source?.brand);
       const match = documentBrand
         // A part with no brand recorded is taken to be this one rather than made twice.
@@ -502,13 +515,14 @@ export default function PurchasesPage() {
     const created = await createPart({
       companyId: activeCompany?.id ?? '',
       product: {
-        part_number: partNumber,
+        part_number: readable?.partNumber ?? partNumber,
+        ...(readable && codeOnly !== readable.partNumber ? { other_numbers: [codeOnly] } : {}),
         oem_number: (source?.oem_number ?? '').trim(),
         hsn_code: (source?.hsn_code ?? '').trim(),
-        name: name || trimmed,
+        name: readable?.name || name || trimmed,
         brand: (source?.brand ?? '').trim(),
-        category: '',
-        compatibility: '',
+        category: readable?.sealKit ? 'Seals' : '',
+        compatibility: readable?.fits ?? '',
         // Sale price starts equal to cost (0% margin) rather than a guessed markup — an honest
         // placeholder that's obviously not final, editable in Inventory once a real price is set.
         mrp: unitCost,

@@ -2,6 +2,32 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-17 — Parts from a bill that prints only codes get proper names
+
+You asked "what is this" about a part named `JCB-3DX-2021-22-STAB-400/03292-045-065-PR`.
+
+**What happened.** The KRISHNA HYDRAULICS bill (PO-1013) prints its NOK seal kits only as codes. Four
+of its lines were new to your Stock, so four parts were made with the code as both their name and
+their part number.
+
+**Fixed now.** Each code holds the JCB number of the kit, and your JCB price list confirms each is a
+seal kit, so the four are now set up like your other seal kits:
+
+| Was | Now |
+|---|---|
+| JCB-3DX-2021-22-STAB-400/03292-045-065-PR | **400/03292 Stabilizer Seal Kit (3DX 2021-22)** |
+| JCB-3DX-2021-22-BKT-336F1480-060-085-PR | **336/F1480 Bucket Seal Kit (3DX 2021-22)** |
+| JCB-3DX-2021-22-BOOM-336F1477-060-105-PR | **336/F1477 Boom Seal Kit (3DX 2021-22)** |
+| JCB-3DX-EXTRA-LIFT-336/F1985-PR | **336/F1985 Loader Lift Seal Kit (3DX Xtra)** |
+
+- Category Seals, HSN 4016, and Fits filled in. The supplier's code is kept as an **other number** on
+  each, so the next KRISHNA bill with that code finds the same part.
+- Each change is in the Log Book. Their selling price is still the same as cost: set your price.
+
+**From now on**, when a scanned bill has an item that is only a code with a JCB number in it, the new
+part is named the same way, using the JCB price list in Parts Lookup. A code without a JCB number,
+or one the price list does not know, is kept as it is rather than guessed.
+
 ## 2026-12-17 — Groq reads bills again
 
 You sent a screenshot: "No AI service could answer: Groq no longer offers the model it is set to use,
