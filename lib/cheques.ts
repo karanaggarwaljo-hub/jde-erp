@@ -50,6 +50,13 @@ export function normaliseChequeNo(value: string | null | undefined): string {
   return (value ?? '').replace(/\s+/g, '').trim();
 }
 
+/** Reject impossible dates such as 31 April, which Date.parse otherwise rolls into May. */
+export function isChequeDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 /** The leaves of a book, in order. Empty when the range is not two numbers, or absurdly long. */
 export function bookLeaves(book: Pick<ChequeBook, 'first_no' | 'last_no'>): string[] {
   const first = normaliseChequeNo(book.first_no);
@@ -76,30 +83,27 @@ export function leavesOf(book: ChequeBook, cheques: ChequeRow[]): LeafState[] {
 
 /** The first unused leaf across an account's books, oldest book first; null when none is left. */
 export function nextLeaf(books: ChequeBook[], cheques: ChequeRow[], accountId: string): string | null {
-  const own = books.filter((book) => book.account_id === accountId).sort((a, b) => a.received_on.localeCompare(b.received_on) || Number(a.first_no) - Number(b.first_no));
-  for (const book of own) {
-    const free = leavesOf(book, cheques).find((leaf) => !leaf.cheque);
-    if (free) return free.no;
-  }
-  return null;
+  return nextLeaves(books, cheques, accountId, 1)[0] ?? null;
 }
 
 /** The next `count` unused leaves in a bank's cheque books, in order — for paying with several
  *  cheques at once. Fewer when the books run out. */
 export function nextLeaves(books: ChequeBook[], cheques: ChequeRow[], accountId: string, count: number): string[] {
   const own = books.filter((book) => book.account_id === accountId).sort((a, b) => a.received_on.localeCompare(b.received_on) || Number(a.first_no) - Number(b.first_no));
-  const free: string[] = [];
+  // Overlapping book ranges still describe just one leaf per bank and number.
+  const free = new Set<string>();
   for (const book of own) {
     for (const leaf of leavesOf(book, cheques)) {
-      if (free.length >= count) return free;
-      if (!leaf.cheque) free.push(leaf.no);
+      if (free.size >= count) return [...free];
+      if (!leaf.cheque) free.add(leaf.no);
     }
   }
-  return free;
+  return [...free];
 }
 
 export function dueDate(cheque: ChequeRow): string {
-  return (cheque.cheque_date || cheque.issued_on).slice(0, 10);
+  const written = cheque.cheque_date?.slice(0, 10) ?? '';
+  return isChequeDate(written) ? written : cheque.issued_on.slice(0, 10);
 }
 
 export function daysUntil(day: string, today: string): number {

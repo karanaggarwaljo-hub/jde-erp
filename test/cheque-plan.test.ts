@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addDays, collectionPattern, coveredOn, partyHabit, projectDays, suggestDate } from '../lib/cheque-plan';
+import { addDays, checkSchedule, partyHabit, projectDays, suggestSchedule, type PlanInput } from '../lib/cheque-plan';
 import type { ChequeRow } from '../lib/cheques';
+import { unregisteredOut } from '../lib/cheque-forecast';
 
 // 2026-10-19 is a Monday.
 const today = '2026-10-19';
@@ -12,55 +13,106 @@ const cheque = (overrides: Partial<ChequeRow>): ChequeRow => ({
   ...overrides,
 });
 
-test('the usual day is worked out per weekday from the first day with money in, empty days counting as zero', () => {
-  // Two weeks from Monday 5 Oct: Rs. 7,000 every Monday, Rs. 1,000 on one Tuesday, nothing else.
-  const pattern = collectionPattern([
-    { date: '2026-10-05', amount: 7000 }, { date: '2026-10-12', amount: 7000 }, { date: '2026-10-06', amount: 1000 },
-  ], today);
-  assert.equal(pattern.daysCovered, 14);
-  assert.equal(pattern.byWeekday[1], 7000, 'Mondays');
-  assert.equal(pattern.byWeekday[2], 500, 'one Tuesday of two');
-  assert.equal(pattern.byWeekday[0], 0, 'Sundays');
-  assert.equal(pattern.total, 15000);
-});
+const base: PlanInput = {
+  today, bills: [], cheques: [], startBalance: 0, salesPerDay: 0, spendingPerDay: 0,
+  party: '', amounts: [3000],
+};
 
-test('no sales history means nothing is expected, never a guess', () => {
-  const pattern = collectionPattern([], today);
-  assert.equal(pattern.daysCovered, 0);
-  assert.deepEqual(pattern.byWeekday, [0, 0, 0, 0, 0, 0, 0]);
-});
-
-test('the projection adds the usual sales and cheques coming in, takes off cheques going out, and counts overdue ones today', () => {
-  const pattern = { byWeekday: [0, 1000, 1000, 1000, 1000, 1000, 1000], daysCovered: 28, total: 0 };
-  const days = projectDays({
-    cheques: [
-      cheque({ id: 'a', cheque_date: '2026-10-21', amount: 4000 }),
-      cheque({ id: 'b', direction: 'in', cheque_date: '2026-10-20', amount: 2500 }),
-      cheque({ id: 'c', cheque_date: '2026-10-10', amount: 500 }), // overdue: counted today
-      cheque({ id: 'd', purpose: 'security', cheque_date: '2026-10-20', amount: 99999 }), // moves no money
-      cheque({ id: 'e', status: 'cleared', cheque_date: '2026-10-20', amount: 99999 }),
-    ],
-    pattern, today, startBalance: 1000, horizon: 3,
+test('a missing register entry still reserves money once, even if other sources share its ID', () => {
+  const cheques = [cheque({ source_table: 'supplier_payments', source_id: 'p1', amount: 100 })];
+  const missing = unregisteredOut(cheques, {
+    supplier_payments: [{ id: 'p1', amount: 100 }, { id: 'p2', amount: '50.12' }],
+    money_entries: [{ id: 'p1', amount: -30 }],
   });
-  assert.deepEqual(days.map((day) => day.balance), [500, 4000, 1000, 2000]);
-  assert.equal(days[0].expectedIn, 0, 'nothing more is expected today');
+  assert.equal(missing, 80.12);
+  const { days } = projectDays({ ...base, cheques, unregisteredOut: missing, startBalance: 180.12 });
+  assert.equal(days[0].balance, 100);
+  assert.equal(days[2].balance, 0);
 });
 
-test('the suggested date is the first from which the cheque stays covered, even past a later dip', () => {
-  const pattern = { byWeekday: [1000, 1000, 1000, 1000, 1000, 1000, 1000], daysCovered: 28, total: 0 };
-  // A cheque of Rs. 5,000 already given falls due on the 24th.
-  const days = projectDays({ cheques: [cheque({ cheque_date: '2026-10-24', amount: 5000 })], pattern, today, startBalance: 0, horizon: 20 });
-  // Balances: 19th 0, 20th 1000 … 23rd 4000, 24th 0, then +1000 a day. Rs. 3,000 is first safe on the 27th.
-  assert.deepEqual(suggestDate(days, 3000), { date: '2026-10-27', shortBy: 0 });
-  assert.equal(coveredOn(days, 3000, '2026-10-22'), false, 'it would bounce when the earlier cheque is presented');
-  assert.equal(coveredOn(days, 3000, '2026-10-27'), true);
-  assert.equal(suggestDate(days, 3000, '2026-11-01').date, '2026-11-01', 'never before the date asked for');
+test('only pending outgoing payments reserve money, including overdue and undated cheques', () => {
+  const { days } = projectDays({
+    ...base, startBalance: 1000, salesPerDay: 1000, horizon: 3,
+    cheques: [
+      cheque({ cheque_date: '2026-10-21', amount: 4000 }),
+      cheque({ direction: 'in', cheque_date: '2026-10-20', amount: 2500 }),
+      cheque({ direction: 'in', cheque_date: '2026-10-10', amount: 5000 }),
+      cheque({ cheque_date: '2026-10-10', amount: 500 }),
+      cheque({ cheque_date: null, amount: 100 }),
+      cheque({ purpose: 'security' }), cheque({ status: 'cleared' }), cheque({ status: 'bounced' }),
+      cheque({ status: 'cancelled' }), cheque({ status: 'returned' }), cheque({ reversed: true }),
+    ],
+  });
+  assert.deepEqual(days.map(day => day.balance), [400, 400, -2600, -1600]);
+  assert.deepEqual(days.map(day => day.sales), [0, 0, 1000, 2000], 'no reliance on same-day receipts');
 });
 
-test('a cheque never covered in the window says how much is missing', () => {
-  const pattern = { byWeekday: [0, 0, 0, 0, 0, 0, 0], daysCovered: 0, total: 0 };
-  const days = projectDays({ cheques: [], pattern, today, startBalance: 2000, horizon: 10 });
-  assert.deepEqual(suggestDate(days, 5000), { date: null, shortBy: 3000 });
+test('the earliest date must survive a later dip, and the entered date is checked independently', () => {
+  const { days } = projectDays({
+    ...base, startBalance: 1000, salesPerDay: 1000,
+    cheques: [cheque({ cheque_date: '2026-10-24', amount: 5000 })],
+  });
+  assert.deepEqual(suggestSchedule(days, [3000], 'same'), { dates: ['2026-10-27'], shortBy: 0, lowest: 0 });
+  assert.deepEqual(checkSchedule(days, [3000], ['2026-10-22'], 0), { on: '2026-10-24', shortBy: 3000 });
+  assert.equal(checkSchedule(days, [3000], ['2026-10-27'], 0)?.shortBy, 0);
+  assert.equal(checkSchedule(days, [3000], ['2026-10-18'], 0), null);
+  assert.equal(checkSchedule(days, [3000], ['2027-05-01'], 0), null);
+});
+
+test('new spending and a cash reserve delay the date, and suggestions skip weekends', () => {
+  const { days } = projectDays({ ...base, startBalance: 500, salesPerDay: 1500, spendingPerDay: 500 });
+  assert.deepEqual(days.slice(0, 4).map(day => day.balance), [500, 0, 1000, 2000]);
+  assert.deepEqual(suggestSchedule(days, [3000], 'same').dates, ['2026-10-23']);
+  assert.deepEqual(suggestSchedule(days, [3000], 'same', 0.01).dates, ['2026-10-26']);
+  assert.deepEqual(suggestSchedule(days, [500], 'same').dates, ['2026-10-21'], 'tomorrow’s expenses are reserved');
+  assert.deepEqual(suggestSchedule(days, [0], 'same').dates, []);
+});
+
+test('oldest unpaid purchases are offset only for the supplier being paid', () => {
+  const input: PlanInput = {
+    ...base, startBalance: 10000, party: '  SUN  ', amounts: [1500, 1000],
+    bills: [
+      { supplier: 'Sun', date: '2026-10-15', due: '2026-10-21', amount: 3000 },
+      { supplier: 'Sun', date: '2026-09-01', due: '2026-10-01', amount: 2000 },
+      { supplier: 'Moon', date: '2026-08-15', due: '2026-10-10', amount: 500 },
+    ],
+  };
+  const { days, firstDue, applied } = projectDays(input);
+  assert.equal(firstDue, '2026-10-01');
+  assert.equal(applied, 2500);
+  assert.deepEqual(days.slice(0, 3).map(day => day.billsDue), [500, 500, 3000]);
+  assert.equal(suggestSchedule(days, input.amounts, 'same').lowest, 4500);
+  assert.equal(projectDays({ ...input, party: '' }).days[2].billsDue, 5500);
+  assert.equal(projectDays({ ...input, amounts: [6000] }).applied, 5000);
+});
+
+test('no history requires funds already in the bank, with exact paise, even when the horizon ends on Sunday', () => {
+  const { days } = projectDays({ ...base, startBalance: 2000.03, horizon: 6 });
+  assert.deepEqual(suggestSchedule(days, [2000.02], 'same', 0.01), { dates: [today], shortBy: 0, lowest: 0.01 });
+  assert.deepEqual(suggestSchedule(days, [5000], 'same'), { dates: [], shortBy: 2999.97, lowest: null });
+  assert.deepEqual(suggestSchedule(days, [1000, 1000], 'week').dates, []);
+  assert.deepEqual(suggestSchedule(days, [1000, 1001], 'same').dates, []);
+});
+
+test('split dates preserve the chosen interval, reserve each earlier part and never return half a plan', () => {
+  const { days } = projectDays({ ...base, startBalance: 1000, salesPerDay: 100, amounts: [1000, 900] });
+  assert.deepEqual(suggestSchedule(days, [1000, 900], 'week').dates, [today, '2026-10-29']);
+  assert.deepEqual(suggestSchedule(days, [1000, 900], 'month').dates, [today, '2026-11-19']);
+  assert.deepEqual(suggestSchedule(days, [1000, 900], 'same').dates, ['2026-10-29', '2026-10-29']);
+  assert.deepEqual(suggestSchedule(days, [1000, 20000], 'week').dates, []);
+  assert.equal(checkSchedule(days, [900, 1000], ['2026-10-26', today], 0)?.shortBy, 300);
+  assert.equal(checkSchedule(days, [900, 1000], [today, today], 0)?.shortBy, 900);
+});
+
+test('monthly recommendations keep their original month-end anchor after February', () => {
+  const { days } = projectDays({ ...base, today: '2025-01-31', startBalance: 3000 });
+  assert.deepEqual(suggestSchedule(days, [1000, 1000, 1000], 'month').dates, ['2025-01-31', '2025-02-28', '2025-03-31']);
+});
+
+test('a single proposed cheque can be covered today even without any future receipts', () => {
+  const { days } = projectDays({ ...base, startBalance: 8000, cheques: [cheque({ amount: 5000 })] });
+  assert.deepEqual(suggestSchedule(days, [3000], 'same').dates, [today]);
+  assert.equal(suggestSchedule(days, [3000.01], 'same').shortBy, 0.01);
 });
 
 test('how you usually pay someone: how far ahead the cheques are dated, and how often', () => {
@@ -69,6 +121,7 @@ test('how you usually pay someone: how far ahead the cheques are dated, and how 
     cheque({ id: '2', issued_on: '2026-09-01', cheque_date: '2026-09-11', amount: 25000 }),
     cheque({ id: '3', issued_on: '2026-10-01', cheque_date: '2026-10-16', amount: 30000 }),
     cheque({ id: '4', party: 'Someone else', issued_on: '2026-10-05', cheque_date: '2026-10-05' }),
+    cheque({ id: '6', status: 'bounced' }),
     cheque({ id: '5', status: 'cancelled', issued_on: '2026-10-10', cheque_date: '2026-12-31' }),
   ];
   const habit = partyHabit(cheques, ' ramesh traders ');
@@ -78,19 +131,4 @@ test('how you usually pay someone: how far ahead the cheques are dated, and how 
   assert.deepEqual(habit.last, { issuedOn: '2026-10-01', chequeDate: '2026-10-16', amount: 30000 });
   assert.equal(partyHabit(cheques).count, 4, 'everyone, when no one is chosen');
   assert.equal(addDays(today, 15), '2026-11-03');
-});
-
-test('the daily figure is everything received divided by the days since money first came in', async () => {
-  const { dailyAverage, flatPattern, breakdown } = await import('../lib/cheque-plan');
-  // Rs. 30,000 over the 10 days from 9 Oct to the 18th.
-  const average = dailyAverage([{ date: '2026-10-09', amount: 10000 }, { date: '2026-10-18', amount: 20000 }, { date: '2026-08-01', amount: 99999 }], today);
-  assert.deepEqual(average, { perDay: 3000, days: 10, total: 30000 });
-  assert.deepEqual(dailyAverage([], today), { perDay: 0, days: 0, total: 0 });
-
-  // Rs. 5,000 in the bank, Rs. 3,000 a day, a cheque given for Rs. 10,000 due on the 21st.
-  const days = projectDays({ cheques: [cheque({ cheque_date: '2026-10-21', amount: 10000 })], pattern: flatPattern(3000), today, startBalance: 5000, horizon: 10 });
-  assert.deepEqual(breakdown(days, '2026-10-22'), { sales: 9000, chequesIn: 0, chequesOut: 10000 });
-  // 19th 5000, 20th 8000, 21st 1000, 22nd 4000, 23rd 7000 … Rs. 6,000 is first safe on the 23rd.
-  assert.equal(suggestDate(days, 6000).date, '2026-10-23');
-  assert.equal(suggestDate(days, 1000).date, today, 'enough in the bank already: today');
 });

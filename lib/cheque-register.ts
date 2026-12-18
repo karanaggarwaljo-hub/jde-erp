@@ -40,13 +40,13 @@ type Money = { method: string; accountId: string | null; chequeNo: string | null
 /** Enters a cheque that paid (or was received as) a payment, an expense or a cash-book entry.
  *  Never throws: the payment is already saved. A leaf number already in the register is noted in
  *  the Log Book instead. */
-export async function registerChequeFor(companyId: string, by: string, table: MoneySourceTable, id: string, money: Money, direction: 'in' | 'out'): Promise<void> {
-  if (money.method !== 'cheque') return;
+export async function registerChequeFor(companyId: string, by: string, table: MoneySourceTable, id: string, money: Money, direction: 'in' | 'out'): Promise<boolean> {
+  if (money.method !== 'cheque') return true;
   try {
     const source = await getMoneySourceRow(companyId, table, id);
-    if (!source) return;
+    if (!source) throw new Error('Could not find the payment behind the cheque.');
     // A repeated submission returns the payment already recorded; its cheque is already entered.
-    if (await getChequeForSource(companyId, table, id)) return;
+    if (await getChequeForSource(companyId, table, id)) return true;
     await insertCheque({
       company_id: companyId,
       direction,
@@ -64,6 +64,7 @@ export async function registerChequeFor(companyId: string, by: string, table: Mo
       source_id: id,
       created_by: by,
     });
+    return true;
   } catch (error) {
     const duplicate = error && typeof error === 'object' && 'code' in error && (error as { code?: string }).code === '23505';
     console.error('Cheque register: entering the cheque failed:', error);
@@ -71,8 +72,9 @@ export async function registerChequeFor(companyId: string, by: string, table: Mo
       companyId, action: 'cheque.failed', entity: 'cheques', entityId: null,
       summary: duplicate
         ? `Cheque number ${money.chequeNo} is already in the register for that bank account — check the number on ${id}.`
-        : `The cheque on ${id} could not be entered in the cheque register. Add it on the Cheques page.`,
+        : `The cheque on ${id} could not be entered in the cheque register. Check the saved payment before retrying.`,
     });
+    return false;
   }
 }
 

@@ -9,7 +9,6 @@ import { useCompany } from '@/components/CompanyProvider';
 import { parseJsonOrThrow } from '@/lib/parseJsonOrThrow';
 import { useCompanyTable } from '@/lib/useCompanyTable';
 import ChequeCalendar from '@/components/money/ChequeCalendar';
-import type { CollectionDay } from '@/lib/cheque-plan';
 import {
   daysUntil,
   dueDate,
@@ -24,7 +23,7 @@ import {
 } from '@/lib/cheques';
 
 type Bank = { id: string; name: string };
-type Data = { cheques: ChequeRow[]; books: ChequeBook[]; banks: Bank[]; collections: CollectionDay[]; today: string };
+type Data = { cheques: ChequeRow[]; books: ChequeBook[]; banks: Bank[]; today: string };
 /** A bank picked from the company's banks, or named new (which adds it). */
 type BankChoice = { accountId: string; newBank: string };
 type View = 'upcoming' | 'calendar' | 'past';
@@ -45,10 +44,14 @@ const isMoney = (cheque: ChequeRow) => cheque.purpose !== 'security';
  */
 export default function Cheques() {
   const { activeCompany } = useCompany();
-  const companyId = activeCompany?.id ?? '';
+  return activeCompany ? <Register key={activeCompany.id} companyId={activeCompany.id} /> : null;
+}
+
+function Register({ companyId }: { companyId: string }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [paymentWarning, setPaymentWarning] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [view, setView] = useState<View>('upcoming');
   const [side, setSide] = useState<Side>('all');
@@ -93,6 +96,7 @@ export default function Cheques() {
       const res = await fetch('/api/cheques', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ companyId, ...body }) });
       const result = (await parseJsonOrThrow(res, fallback)) as { undone?: string | null };
       setMessage(result?.undone ? `${done} ${result.undone}` : done);
+      if (result?.undone) void reloadSuppliers();
       setDialog(null);
       setReloadKey((key) => key + 1);
       return true;
@@ -179,6 +183,7 @@ export default function Cheques() {
       </div>
 
       {message && <div className="alert alert-success mb-4" role="status">{message}</div>}
+      {paymentWarning && <div className="alert alert-warning mb-4" role="alert">{paymentWarning}</div>}
       {error && <div className="alert alert-danger mb-4" role="alert">{error}</div>}
 
       {data && (
@@ -196,7 +201,7 @@ export default function Cheques() {
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><List size={14} />Upcoming<span className="tab-count">{pending.length}</span></span>
           </button>
           <button type="button" aria-pressed={view === 'calendar'} className={`tab ${view === 'calendar' ? 'active' : ''}`} onClick={() => setView('calendar')}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><CalendarDays size={14} />Calendar</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><CalendarDays size={14} />Calendar &amp; dates</span>
           </button>
           <button type="button" aria-pressed={view === 'past'} className={`tab ${view === 'past' ? 'active' : ''}`} onClick={() => setView('past')}>Past</button>
         </div>
@@ -218,7 +223,7 @@ export default function Cheques() {
       </div>
 
       {data && view === 'calendar' && (
-        <ChequeCalendar cheques={data.cheques} collections={data.collections ?? []} today={today} parties={parties} />
+        <ChequeCalendar key={reloadKey} companyId={companyId} cheques={data.cheques} today={today} parties={parties} />
       )}
 
       {data && view !== 'calendar' && (
@@ -287,7 +292,8 @@ export default function Cheques() {
           onClose={() => setGiving(false)}
           onPaid={(paid) => {
             setGiving(false);
-            setMessage(paid.cheques > 0
+            setPaymentWarning(paid.warning ?? '');
+            setMessage(paid.warning ? '' : paid.cheques > 0
               ? `${paid.cheques} ${paid.cheques === 1 ? 'cheque' : 'cheques'} for ₹${paid.amount.toLocaleString('en-IN')} given to ${paid.supplierName}.`
               : `₹${paid.amount.toLocaleString('en-IN')} paid to ${paid.supplierName}.`);
             setView('upcoming');

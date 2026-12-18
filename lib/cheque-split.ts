@@ -7,6 +7,8 @@
  * leaves of the cheque book and dated at a chosen gap.
  */
 
+import { isChequeDate, normaliseChequeNo } from './cheques';
+
 export type ChequeDraft = {
   /** The leaf number, as written. May be blank: not every cheque book is in the ERP. */
   no: string;
@@ -51,22 +53,31 @@ function addDays(day: string, days: number): string {
 
 /** The same day of a later month, or that month's last day when it is shorter (31 Jan → 28 Feb). */
 function addMonths(day: string, months: number): string {
-  const [year, month, date] = day.split('-').map(Number);
-  const target = new Date(Date.UTC(year, month - 1 + months, 1));
-  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
-  target.setUTCDate(Math.min(date, lastDay));
+  const target = new Date(`${day}T00:00:00Z`);
+  const date = target.getUTCDate();
+  target.setUTCMonth(target.getUTCMonth() + months + 1, 0);
+  target.setUTCDate(Math.min(date, target.getUTCDate()));
   return target.toISOString().slice(0, 10);
 }
 
 /** `count` cheque dates starting on `first`, `gap` apart. */
 export function spacedDates(first: string, count: number, gap: DateGap): string[] {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(first)) return Array.from({ length: count }, () => first);
+  if (!isChequeDate(first)) return Array.from({ length: count }, () => '');
   return Array.from({ length: count }, (_, index) => {
     if (gap === 'week') return addDays(first, 7 * index);
     if (gap === 'fortnight') return addDays(first, 15 * index);
     if (gap === 'month') return addMonths(first, index);
     return first;
   });
+}
+
+/** Keep the original day of the month after a short February. A hand-edited last
+ *  date starts a new interval, without changing any cheque already entered. */
+export function nextChequeDate(rows: ChequeDraft[], gap: DateGap, first: string): string {
+  if (!rows.length) return first;
+  const last = rows[rows.length - 1].date;
+  const schedule = spacedDates(rows[0].date, rows.length + 1, gap);
+  return schedule[rows.length - 1] === last ? schedule[rows.length] : spacedDates(last, 2, gap)[1];
 }
 
 /** The number after a leaf number, keeping its leading zeros: "000101" → "000102". Not a plain
@@ -103,11 +114,11 @@ export function chequesTotal(cheques: ChequeDraft[]): number {
 export function chequeProblem(cheques: ChequeDraft[], total: number): string | null {
   if (cheques.length === 0) return 'Add a cheque.';
   if (cheques.length > MAX_CHEQUES) return `At most ${MAX_CHEQUES} cheques in one payment.`;
-  const badAmount = cheques.findIndex((cheque) => !(Number(cheque.amount) > 0));
+  const badAmount = cheques.findIndex((cheque) => !Number.isFinite(Number(cheque.amount)) || toPaise(Number(cheque.amount)) <= 0);
   if (badAmount >= 0) return `Cheque ${badAmount + 1} needs an amount.`;
-  const noDate = cheques.findIndex((cheque) => !/^\d{4}-\d{2}-\d{2}$/.test(cheque.date));
+  const noDate = cheques.findIndex((cheque) => !isChequeDate(cheque.date));
   if (noDate >= 0) return `Cheque ${noDate + 1} needs the date written on it.`;
-  const numbers = cheques.map((cheque) => cheque.no.replace(/\s+/g, '')).filter(Boolean);
+  const numbers = cheques.map((cheque) => normaliseChequeNo(cheque.no)).filter(Boolean);
   const repeated = numbers.find((no, index) => numbers.indexOf(no) !== index);
   if (repeated) return `Cheque number ${repeated} is written twice.`;
   const difference = toPaise(total) - toPaise(chequesTotal(cheques));

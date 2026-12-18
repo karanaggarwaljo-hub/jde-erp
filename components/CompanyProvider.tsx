@@ -37,6 +37,7 @@ export type Company = {
 type NewCompanyInput = { name: string; gstin: string; state_code?: string | null; invoice_prefix: string; po_prefix: string; address: string; contact_email?: string; contact_phone?: string; invoice_declaration?: string; udyam_no?: string; website?: string; iec_code?: string; bank_name?: string; bank_account_no?: string; bank_ifsc?: string; bank_branch?: string; bill_part_numbers?: string; gst_status_tracking?: boolean };
 
 type CompanyContextValue = {
+  isOwner: boolean;
   companies: Company[];
   activeCompany: Company | null;
   loading: boolean;
@@ -51,7 +52,7 @@ type CompanyContextValue = {
 
 const CompanyContext = createContext<CompanyContextValue | null>(null);
 
-export function CompanyProvider({ children }: { children: ReactNode }) {
+export function CompanyProvider({ children, isOwner = false }: { children: ReactNode; isOwner?: boolean }) {
   const [companies, setCompanies] = useState<Company[]>([]);
   // Which company THIS person is working in, as answered by the server for this browser. It is
   // not read off the rows: `is_active` is a single installation-wide flag, so picking the active
@@ -138,7 +139,7 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   return (
-    <CompanyContext.Provider value={{ companies, activeCompany, loading, configError, refresh, switchCompany, setStorefrontCompany, addCompany, updateCompany, removeCompany }}>
+    <CompanyContext.Provider value={{ isOwner, companies, activeCompany, loading, configError, refresh, switchCompany, setStorefrontCompany, addCompany, updateCompany, removeCompany }}>
       {children}
     </CompanyContext.Provider>
   );
