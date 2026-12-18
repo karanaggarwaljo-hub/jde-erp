@@ -7,11 +7,14 @@ import { keepEnterInsideForm } from '@/lib/form-keys';
 import { shopDay } from '@/lib/logbook';
 import { money } from '@/lib/money';
 import { loadBanks } from '@/components/money/MoneyPicker';
+import { useCompany } from '@/components/CompanyProvider';
+import { SupplierChequePlanner } from './ChequePlanner';
 import {
   chequeProblem,
   chequesTotal,
   DATE_GAP_LABEL,
   MAX_CHEQUES,
+  nextChequeDate,
   nextNumber,
   planCheques,
   spacedDates,
@@ -20,7 +23,7 @@ import {
 } from '@/lib/cheque-split';
 
 export type PayableSupplier = { id: string; name: string; balance: number };
-export type SupplierPaid = { supplierName: string; amount: number; cheques: number; ordersPaid: number };
+export type SupplierPaid = { supplierName: string; amount: number; cheques: number; ordersPaid: number; warning?: string };
 
 type Bank = { id: string; name: string };
 
@@ -48,6 +51,7 @@ export default function PaySupplierDialog({ companyId, suppliers, supplierId: in
   onPaid: (paid: SupplierPaid) => void;
 }) {
   const today = shopDay(new Date());
+  const { isOwner } = useCompany();
   const owed = useMemo(() => suppliers.filter((supplier) => Number(supplier.balance) > 0).sort((a, b) => a.name.localeCompare(b.name)), [suppliers]);
   const [supplierId, setSupplierId] = useState(initialSupplierId ?? '');
   const supplier = suppliers.find((row) => row.id === supplierId) ?? null;
@@ -60,7 +64,7 @@ export default function PaySupplierDialog({ companyId, suppliers, supplierId: in
   const [newBank, setNewBank] = useState('');
   const [freeLeaves, setFreeLeaves] = useState<string[]>([]);
   // Opened on Cheque, it starts with one cheque, which takes the amount once it is known.
-  const [cheques, setCheques] = useState<ChequeDraft[]>(() => (startWithCheques ? [{ no: '', date: today, amount: '' }] : []));
+  const [cheques, setCheques] = useState<ChequeDraft[]>(() => (startWithCheques ? [{ no: '', date: today, amount }] : []));
   const [gap, setGap] = useState<DateGap>('month');
   // Fixed for this dialog, and reused by every retry of the same payment, so a double click or a
   // re-submit after a lost answer returns the payment already recorded instead of paying twice.
@@ -111,7 +115,7 @@ export default function PaySupplierDialog({ companyId, suppliers, supplierId: in
   const chooseCheque = (yes: boolean) => {
     setByCheque(yes);
     setError('');
-    if (yes && cheques.length === 0) setCheques(planCheques(total, 1, paidOn, gap, freeLeaves));
+    if (yes && cheques.length === 0) setCheques([{ no: freeLeaves[0] ?? '', date: paidOn, amount }]);
   };
 
   const changeAmount = (value: string) => {
@@ -131,11 +135,18 @@ export default function PaySupplierDialog({ companyId, suppliers, supplierId: in
     setCheques(planCheques(total, count, cheques[0]?.date || paidOn, gap, freeLeaves, cheques[0]?.no ?? ''));
   };
 
+  const changeGap = (next: DateGap) => {
+    setGap(next);
+    if (cheques.length < 2 || !cheques[0].date) return;
+    const dates = spacedDates(cheques[0].date, cheques.length, next);
+    setCheques(cheques.map((row, index) => ({ ...row, date: dates[index] })));
+  };
+
   const addCheque = () => {
     const last = cheques[cheques.length - 1];
     const taken = new Set(cheques.map((row) => row.no).filter(Boolean));
     const no = freeLeaves.find((leaf) => !taken.has(leaf)) ?? (last ? nextNumber(last.no) : '');
-    const date = last ? spacedDates(last.date, 2, gap === 'same' ? 'month' : gap)[1] : paidOn;
+    const date = nextChequeDate(cheques, gap, paidOn);
     const left = Math.round((total - chequesTotal(cheques)) * 100) / 100;
     setCheques([...cheques, { no, date, amount: left > 0 ? String(left) : '' }]);
   };
@@ -174,8 +185,8 @@ export default function PaySupplierDialog({ companyId, suppliers, supplierId: in
             : {}),
         }),
       });
-      const result = (await parseJsonOrThrow(res, 'This payment was not saved.')) as { orders_paid?: number };
-      onPaid({ supplierName: supplier.name, amount: total, cheques: byCheque ? cheques.length : 0, ordersPaid: result.orders_paid ?? 0 });
+      const result = (await parseJsonOrThrow(res, 'This payment was not saved.')) as { orders_paid?: number; warning?: string };
+      onPaid({ supplierName: supplier.name, amount: total, cheques: byCheque ? cheques.length : 0, ordersPaid: result.orders_paid ?? 0, warning: result.warning });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'This payment was not saved.');
     } finally {
@@ -211,7 +222,7 @@ export default function PaySupplierDialog({ companyId, suppliers, supplierId: in
                 <input id="pay-amount" type="number" min="0.01" step="0.01" className="form-input" disabled={saving} value={amount} onChange={(event) => changeAmount(event.target.value)} />
               </div>
               <div className="form-group">
-                <label className="form-label" htmlFor="pay-on">Paid on</label>
+                <label className="form-label" htmlFor="pay-on">{byCheque ? 'Issued on' : 'Paid on'}</label>
                 <input id="pay-on" type="date" className="form-input" disabled={saving} value={paidOn} max={today} onChange={(event) => setPaidOn(event.target.value)} />
               </div>
             </div>
@@ -234,7 +245,11 @@ export default function PaySupplierDialog({ companyId, suppliers, supplierId: in
                   <div className="form-group">
                     <label className="form-label" htmlFor="pay-bank">From which bank?</label>
                     <select id="pay-bank" className="form-input form-select" disabled={saving} value={accountId}
-                      onChange={(event) => { setAccountId(event.target.value); setCheques(cheques.map((row) => ({ ...row, no: '' }))); }}>
+                      onChange={(event) => {
+                        setAccountId(event.target.value);
+                        setFreeLeaves([]);
+                        setCheques(cheques.map((row) => ({ ...row, no: '' })));
+                      }}>
                       {banks.map((bank) => <option key={bank.id} value={bank.id}>{bank.name}</option>)}
                     </select>
                   </div>
@@ -269,7 +284,7 @@ export default function PaySupplierDialog({ companyId, suppliers, supplierId: in
                     <button key={count} type="button" className="btn btn-ghost btn-sm" disabled={saving || !(total > 0)} onClick={() => split(count)}>{count}</button>
                   ))}
                   <select className="form-input form-select" style={{ width: 'auto', padding: '4px 28px 4px 8px', fontSize: 13 }} aria-label="Dates of the cheques"
-                    disabled={saving} value={gap} onChange={(event) => setGap(event.target.value as DateGap)}>
+                    disabled={saving} value={gap} onChange={(event) => changeGap(event.target.value as DateGap)}>
                     {(Object.keys(DATE_GAP_LABEL) as DateGap[]).map((key) => <option key={key} value={key}>{DATE_GAP_LABEL[key]}</option>)}
                   </select>
                 </div>
@@ -277,6 +292,11 @@ export default function PaySupplierDialog({ companyId, suppliers, supplierId: in
                 <p className={`text-sm ${problem ? 'text-warning' : 'text-success'}`} role="status">
                   {problem ?? `${cheques.length} ${cheques.length === 1 ? 'cheque' : 'cheques'} for ₹${money(chequesTotal(cheques))}. Each goes into the Cheques list, to mark cleared when it is paid.`}
                 </p>
+                {isOwner && supplier && (
+                  <SupplierChequePlanner key={companyId} companyId={companyId} party={supplier.name}
+                    cheques={total > 0 && total <= balance && chequesTotal(cheques) === total ? cheques : []}
+                    gap={gap} disabled={saving} onUse={dates => setCheques(rows => rows.map((row, i) => ({ ...row, date: dates[i] })))} />
+                )}
               </>
             )}
 

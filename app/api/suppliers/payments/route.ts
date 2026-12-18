@@ -1,27 +1,12 @@
-import { dbErrorMessage, isBusinessRuleError, paySupplier, paySupplierInParts } from '@/lib/db';
+import { dbErrorMessage, isBusinessRuleError, paySupplier, paySupplierInParts, supplierChequeHistory } from '@/lib/db';
 import { checkCompanyAccess } from '@/lib/auth/dal';
 import { money, recordAudit } from '@/lib/audit-log';
-import { bankNamed, placeMoney } from '@/lib/cash-book';
+import { bankNamed, listBanks, placeMoney } from '@/lib/cash-book';
+import { isChequeDate } from '@/lib/cheques';
+import { MAX_CHEQUES } from '@/lib/cheque-split';
+import { readSupplierCheques, supplierChequeConflict, validPaymentAmount } from '@/lib/supplier-cheques';
 
 export const dynamic = 'force-dynamic';
-
-type ChequeIn = { chequeNo: string; chequeDate: string; amount: number };
-
-/** The cheques of a payment made with several, or null when it was not paid that way. Each must
- *  have an amount above zero and the date written on it; the number may be blank. */
-function readCheques(raw: unknown): ChequeIn[] | null | 'invalid' {
-  if (!Array.isArray(raw) || raw.length === 0) return null;
-  if (raw.length > 24) return 'invalid';
-  const cheques: ChequeIn[] = [];
-  for (const item of raw) {
-    const row = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
-    const amount = Number(row.amount);
-    const chequeDate = typeof row.chequeDate === 'string' ? row.chequeDate.trim() : '';
-    if (!Number.isFinite(amount) || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(chequeDate)) return 'invalid';
-    cheques.push({ chequeNo: typeof row.chequeNo === 'string' ? row.chequeNo.trim().slice(0, 30) : '', chequeDate, amount: Math.round(amount * 100) / 100 });
-  }
-  return cheques;
-}
 
 /**
  * jde_pay_supplier writes the payment, its per-order allocations, every purchase order's paid
@@ -36,46 +21,59 @@ function readCheques(raw: unknown): ChequeIn[] | null | 'invalid' {
  * added).
  */
 export async function POST(request: Request) {
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
   const { companyId, supplierId, date, amount, note, reference } = body ?? {};
 
   if (typeof companyId !== 'string' || !companyId) return Response.json({ error: 'companyId is required' }, { status: 400 });
   const access = await checkCompanyAccess(companyId);
   if (!access.ok) return Response.json({ error: access.error }, { status: access.status });
   if (typeof supplierId !== 'string' || !supplierId) return Response.json({ error: 'Choose a supplier.' }, { status: 400 });
-  if (typeof date !== 'string' || !date) return Response.json({ error: 'A payment date is required.' }, { status: 400 });
-  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) {
-    return Response.json({ error: 'Payment amount must be greater than zero.' }, { status: 400 });
+  if (typeof date !== 'string' || !isChequeDate(date)) return Response.json({ error: 'A valid payment date is required.' }, { status: 400 });
+  if (!validPaymentAmount(amount)) {
+    return Response.json({ error: 'Enter a positive payment amount with up to two decimal places.' }, { status: 400 });
   }
-  if (typeof reference !== 'string' || !reference) {
+  if (typeof reference !== 'string' || !reference.trim()) {
     return Response.json({ error: 'A payment reference is required.' }, { status: 400 });
-  }
-  const cheques = readCheques(body?.cheques);
-  if (cheques === 'invalid') {
-    return Response.json({ error: 'Every cheque needs an amount and the date written on it (at most 24 cheques).' }, { status: 400 });
-  }
-  if (cheques) {
-    const total = Math.round(cheques.reduce((sum, cheque) => sum + cheque.amount * 100, 0)) / 100;
-    if (Math.abs(total - amount) > 0.005) {
-      return Response.json({ error: `The cheques add up to ₹${total.toLocaleString('en-IN')}, not ₹${amount.toLocaleString('en-IN')}.` }, { status: 400 });
-    }
   }
   const cleanNote = typeof note === 'string' ? note.trim().slice(0, 500) : '';
 
   try {
-    if (cheques) {
-      const parts = await paySupplierInParts({
-        companyId, supplierId, date, note: cleanNote, reference: reference.slice(0, 90), amounts: cheques.map((cheque) => cheque.amount),
-      });
-      // The bank the cheques are drawn on: one of the company's, or one named here for the first time.
-      let accountId = typeof body?.accountId === 'string' ? body.accountId : '';
-      const newBank = typeof body?.newBank === 'string' ? body.newBank.trim() : '';
-      if (!accountId && newBank) accountId = (await bankNamed(companyId, newBank)).id;
+    const split = body.cheques !== undefined;
+    if (split || body.money?.method === 'cheque') {
+      // Older callers used money for a single cheque, with the issue date as the default.
+      const choice = split ? body : body.money;
+      const raw = split ? body.cheques : [{ ...choice, chequeDate: choice.chequeDate || date, amount }];
+      const cheques = readSupplierCheques(raw, amount);
+      if (typeof cheques === 'string') return Response.json({ error: cheques }, { status: 400 });
+
+      let selected = typeof choice.accountId === 'string' ? choice.accountId : '';
+      const newBank = typeof choice.newBank === 'string' ? choice.newBank.trim() : '';
+      if (!selected && newBank) selected = (await bankNamed(companyId, newBank)).id;
+      const banks = await listBanks(companyId);
+      const accountId = selected || (banks.length === 1 ? banks[0].id : null);
+      if (accountId ? !banks.some((bank) => bank.id === accountId) : banks.length > 1) {
+        return Response.json({ error: 'Choose the bank the cheques are drawn on.' }, { status: 400 });
+      }
+      const ref = reference.trim().slice(0, split ? 90 : 100);
+      // Check every possible part so a retry with fewer cheques cannot silently omit one.
+      const references = split ? Array.from({ length: MAX_CHEQUES }, (_, i) => `${ref}:${i + 1}`) : [ref];
+      const history = await supplierChequeHistory(companyId, accountId, cheques.map((row) => row.chequeNo).filter(Boolean), references);
+      const conflict = supplierChequeConflict(cheques, references, supplierId, date, accountId, history);
+      if (conflict) return Response.json({ error: conflict }, { status: 409 });
+
+      const input = { companyId, supplierId, date, note: cleanNote, reference: ref };
+      const parts = split
+        ? await paySupplierInParts({ ...input, amounts: cheques.map((cheque) => cheque.amount) })
+        : [{ part: 1, ...await paySupplier({ ...input, amount }) }];
+      const missing: string[] = [];
       for (const part of parts) {
+        // A retry must not mark a cleared payment pending again.
+        if (history.registered.some((row) => row.source_id === String(part.payment_id))) continue;
         const cheque = cheques[part.part - 1];
-        await placeMoney(companyId, 'supplier_payments', String(part.payment_id), {
+        const recorded = await placeMoney(companyId, 'supplier_payments', String(part.payment_id), {
           method: 'cheque', accountId, chequeNo: cheque.chequeNo, chequeDate: cheque.chequeDate,
         }, access.user.email);
+        if (!recorded) missing.push(String(part.payment_id));
       }
       const paidTotal = parts.reduce((sum, part) => sum + Number(part.applied_total), 0);
       await recordAudit({
@@ -87,6 +85,8 @@ export async function POST(request: Request) {
         payment_id: parts[0]?.payment_id, applied_total: paidTotal,
         orders_paid: Math.max(0, ...parts.map((part) => Number(part.orders_paid) || 0)),
         cheques: parts.length,
+        // The payments already committed. A failed registration must not prompt a second payment.
+        warning: missing.length ? `Payment saved. The cheque register is missing entries for ${missing.join(', ')}. Do not pay again. Check the Log Book before issuing more cheques.` : undefined,
       }, { status: 201 });
     }
 
@@ -98,8 +98,6 @@ export async function POST(request: Request) {
       note: cleanNote,
       reference: reference.slice(0, 100),
     });
-    // A cheque: into the cheque register (lib/cash-book.ts).
-    await placeMoney(companyId, 'supplier_payments', String(result.payment_id), body?.money, access.user.email);
     await recordAudit({
       companyId, action: 'supplier.payment', entity: 'supplier_payments', entityId: result.payment_id,
       summary: `Paid ${money(result.applied_total)} to a supplier across ${result.orders_paid} purchase order${result.orders_paid === 1 ? '' : 's'}`,

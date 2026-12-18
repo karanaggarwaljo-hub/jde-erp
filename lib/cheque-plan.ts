@@ -1,47 +1,29 @@
-/**
- * Planning a cheque you are about to give: on which date it is safe to date it, and when you
- * usually date and give them. Pure — the server gathers the rows, this works out the rest.
- *
- * "Safe" is worked out from real money only:
- *
- *   in   what your sales bring in on a usual day of that weekday — the money actually received
- *        (customer payments, and what was paid at the counter on each bill) over recent weeks —
- *        plus the cheques you have received that fall due that day
- *   out  the cheques you have already given that fall due that day
- *
- * starting from what you say is in the bank today (nothing, if you leave it blank). A cheque dated
- * D is safe when, from D on, what is projected stays at or above its amount. Nothing is guessed:
- * with no sales history the "usual day" is zero, and the screen says how many days it is based on.
- */
-
-import { dueDate, type ChequeRow } from './cheques';
-
-export type CollectionDay = { date: string; amount: number };
-
-export type CollectionPattern = {
-  /** Usual money in on each weekday, Sunday first (0 = Sunday, as Date.getUTCDay). */
-  byWeekday: number[];
-  /** How many days of history the pattern is based on. */
-  daysCovered: number;
-  /** Money received over those days. */
-  total: number;
-};
+/** Cash available for dating supplier cheques. All comparisons are in integer paise. */
+import { dueDate, isChequeDate, type ChequeRow } from './cheques';
+import { spacedDates, type DateGap } from './cheque-split';
+import type { ChequeForecast } from './cheque-forecast';
 
 export type PlanDay = {
   date: string;
-  /** Usual money in from sales on this weekday (none for today itself). */
-  expectedIn: number;
-  chequesIn: number;
+  /** Cumulative amounts available or reserved before a new cheque is presented. */
+  sales: number;
+  spending: number;
   chequesOut: number;
-  /** Projected at the end of the day: the starting figure plus everything in, less everything out. */
+  billsDue: number;
   balance: number;
 };
 
-export type Suggestion = {
-  /** The earliest date a cheque of this amount stays covered; null when it never is in the window. */
-  date: string | null;
-  /** When never covered: how much more would be needed by the end of the window. */
-  shortBy: number;
+export type PlanInput = {
+  today: string;
+  cheques: ChequeRow[];
+  bills: ChequeForecast['bills'];
+  startBalance: number;
+  unregisteredOut?: number;
+  salesPerDay: number;
+  spendingPerDay: number;
+  party: string;
+  amounts: number[];
+  horizon?: number;
 };
 
 export type PartyHabit = {
@@ -55,7 +37,7 @@ export type PartyHabit = {
 };
 
 const DAY_MS = 86_400_000;
-const round2 = (value: number) => Math.round(value * 100) / 100;
+const paise = (value: number) => Math.round(value * 100);
 const num = (value: unknown) => {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
@@ -80,73 +62,120 @@ function median(values: number[]): number | null {
   return sorted.length % 2 ? sorted[middle] : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
 }
 
-/** The usual money in on each weekday over the last `windowDays` before today, counted from the
- *  first day with any money in (so a business that started recently is not averaged with empty
- *  weeks from before it started). Days with no money in inside that span count as zero. */
-export function collectionPattern(days: CollectionDay[], today: string, windowDays = 84): CollectionPattern {
-  const windowStart = addDays(today, -windowDays);
-  const inWindow = days.filter((day) => day.date >= windowStart && day.date < today && num(day.amount) !== 0);
-  if (inWindow.length === 0) return { byWeekday: [0, 0, 0, 0, 0, 0, 0], daysCovered: 0, total: 0 };
-  const first = inWindow.reduce((earliest, day) => (day.date < earliest ? day.date : earliest), inWindow[0].date);
-  const daysCovered = daysBetween(first, today);
-  const sums = [0, 0, 0, 0, 0, 0, 0];
-  const counts = [0, 0, 0, 0, 0, 0, 0];
-  for (let index = 0; index < daysCovered; index += 1) counts[weekdayOf(addDays(first, index))] += 1;
-  let total = 0;
-  for (const day of inWindow) {
-    sums[weekdayOf(day.date)] += num(day.amount);
-    total += num(day.amount);
+const partyKey = (value: string) => value.trim().toLowerCase();
+
+/** Replace only the portion being paid, oldest purchase first, as in the payment form.
+ * The stored unpaid amounts already exclude other payments, including post-dated cheques. */
+function reserveBills(input: PlanInput, proposed: number) {
+  const byDate = new Map<string, number>();
+  let remaining = proposed;
+  let firstDue: string | null = null;
+  const party = partyKey(input.party);
+  const bills = [...input.bills].sort((a, b) => a.date.localeCompare(b.date));
+  for (const bill of bills) {
+    const due = isChequeDate(bill.due) ? bill.due : input.today;
+    let open = paise(bill.amount);
+    if (remaining > 0 && party && partyKey(bill.supplier) === party) {
+      const covered = Math.min(remaining, open);
+      if (covered > 0 && (!firstDue || due < firstDue)) firstDue = due;
+      remaining -= covered;
+      open -= covered;
+    }
+    const day = due < input.today ? input.today : due;
+    byDate.set(day, (byDate.get(day) ?? 0) + open);
   }
-  return { byWeekday: sums.map((sum, weekday) => (counts[weekday] ? round2(sum / counts[weekday]) : 0)), daysCovered, total: round2(total) };
+  return { byDate, firstDue, applied: (proposed - remaining) / 100 };
 }
 
-/** Day by day from today for `horizon` days. A cheque still to clear that is dated before today
- *  is counted today: it can be presented at any time. Security cheques move no money. */
-export function projectDays(input: { cheques: ChequeRow[]; pattern: CollectionPattern; today: string; startBalance: number; horizon?: number }): PlanDay[] {
-  const { cheques, pattern, today } = input;
-  const horizon = input.horizon ?? 60;
-  const dueOn = new Map<string, { in: number; out: number }>();
-  for (const cheque of cheques) {
-    if (cheque.status !== 'pending' || cheque.purpose === 'security') continue;
-    const day = dueDate(cheque) < today ? today : dueDate(cheque);
-    const entry = dueOn.get(day) ?? { in: 0, out: 0 };
-    entry[cheque.direction] += num(cheque.amount);
-    dueOn.set(day, entry);
+/** Today's balance is supplied by the owner. Allow for tomorrow's spending before
+ * any takings, and use a day's estimated receipts only from the following morning.
+ * A pending receipt is never cash. An overdue outgoing cheque can clear today. */
+export function projectDays(input: PlanInput) {
+  const proposed = input.amounts.reduce((sum, amount) => sum + paise(amount), 0);
+  const bills = reserveBills(input, proposed);
+  const outgoing = new Map<string, number>();
+  for (const cheque of input.cheques) {
+    if (cheque.direction !== 'out' || cheque.status !== 'pending' || cheque.purpose === 'security' || cheque.reversed) continue;
+    const due = dueDate(cheque);
+    const day = !isChequeDate(due) || due < input.today ? input.today : due;
+    outgoing.set(day, (outgoing.get(day) ?? 0) + paise(num(cheque.amount)));
   }
-  const out: PlanDay[] = [];
-  let balance = num(input.startBalance);
-  for (let index = 0; index <= horizon; index += 1) {
-    const date = addDays(today, index);
-    const expectedIn = index === 0 ? 0 : pattern.byWeekday[weekdayOf(date)];
-    const due = dueOn.get(date) ?? { in: 0, out: 0 };
-    balance += expectedIn + due.in - due.out;
-    out.push({ date, expectedIn: round2(expectedIn), chequesIn: round2(due.in), chequesOut: round2(due.out), balance: round2(balance) });
+
+  const days: PlanDay[] = [];
+  let chequesOut = paise(input.unregisteredOut ?? 0);
+  let billsDue = 0;
+  // Allow six monthly instalments, but don't extrapolate indefinitely.
+  const horizon = input.horizon ?? (input.amounts.length > 1 ? 180 : 90);
+  for (let i = 0; i <= horizon; i++) {
+    const date = addDays(input.today, i);
+    chequesOut += outgoing.get(date) ?? 0;
+    billsDue += bills.byDate.get(date) ?? 0;
+    const sales = Math.max(0, i - 1) * paise(input.salesPerDay);
+    const spending = i * paise(input.spendingPerDay);
+    const balance = paise(input.startBalance) + sales - spending - chequesOut - billsDue;
+    days.push({ date, sales: sales / 100, spending: spending / 100, chequesOut: chequesOut / 100, billsDue: billsDue / 100, balance: balance / 100 });
   }
-  return out;
+  return { days, firstDue: bills.firstDue, applied: bills.applied };
 }
 
-/** The earliest day a new cheque of `amount` can be dated so that, from that day on, what is
- *  projected never drops below zero once it is paid. `notBefore` keeps it on or after a date. */
-export function suggestDate(days: PlanDay[], amount: number, notBefore?: string | null): Suggestion {
-  if (days.length === 0) return { date: null, shortBy: round2(amount) };
-  // The lowest the projection reaches from each day to the end of the window.
-  const lowestFrom: number[] = new Array(days.length);
+export function weekday(day: string): boolean {
+  const dayOfWeek = weekdayOf(day);
+  return dayOfWeek > 0 && dayOfWeek < 6;
+}
+
+export type Schedule = { dates: string[]; shortBy: number; lowest: number | null };
+
+/** Each instalment needs enough headroom for all instalments so far on every subsequent day.
+ * Taking the earliest eligible weekday leaves the most time for the remaining cheques.
+ * Same-day cheques must clear as a single sum. Never offer a partial schedule. */
+export function suggestSchedule(days: PlanDay[], amounts: number[], gap: DateGap, reserve = 0): Schedule {
+  const unavailable = { dates: [], shortBy: 0, lowest: null };
+  if (!days.length || !amounts.length || amounts.some(amount => !Number.isSafeInteger(paise(amount)) || paise(amount) <= 0)) return unavailable;
+
+  const floors: number[] = [];
+  let floor = Infinity;
+  for (let i = days.length - 1; i >= 0; i--) {
+    floor = Math.min(floor, paise(days[i].balance));
+    floors[i] = floor;
+  }
+
+  const dates: string[] = [];
   let lowest = Infinity;
-  for (let index = days.length - 1; index >= 0; index -= 1) {
-    lowest = Math.min(lowest, days[index].balance);
-    lowestFrom[index] = lowest;
+  let paid = 0;
+  let from = days[0].date;
+  const parts = gap === 'same' ? [amounts.reduce((sum, amount) => sum + paise(amount), 0)] : amounts.map(paise);
+  for (const part of parts) {
+    paid += part;
+    const index = days.findIndex((day, i) => day.date >= from && weekday(day.date) && floors[i] >= paid + paise(reserve));
+    if (index < 0) {
+      const last = days.findLastIndex(day => day.date >= from && weekday(day.date));
+      return { ...unavailable, shortBy: last < 0 ? 0 : (paid + paise(reserve) - floors[last]) / 100 };
+    }
+    lowest = Math.min(lowest, floors[index] - paid);
+    const date = days[index].date;
+    dates.push(date);
+    // Keep the original month-end anchor after February, but restart the
+    // interval after a delay due to funding or a non-working day.
+    const nominal = spacedDates(dates[0], dates.length + 1, gap);
+    from = date === nominal[dates.length - 1] ? nominal[dates.length] : spacedDates(date, 2, gap)[1];
   }
-  for (let index = 0; index < days.length; index += 1) {
-    if (notBefore && days[index].date < notBefore) continue;
-    if (lowestFrom[index] - amount >= 0) return { date: days[index].date, shortBy: 0 };
-  }
-  return { date: null, shortBy: round2(amount - lowestFrom[days.length - 1]) };
+  return { dates: gap === 'same' ? amounts.map(() => dates[0]) : dates, shortBy: 0, lowest: lowest / 100 };
 }
 
-/** Whether a cheque of `amount` dated `date` stays covered from that day to the end of the window. */
-export function coveredOn(days: PlanDay[], amount: number, date: string): boolean {
-  const from = days.filter((day) => day.date >= date);
-  return from.length > 0 && from.every((day) => day.balance - amount >= 0);
+/** Check actual typed dates too, including out-of-order or same-day instalments. */
+export function checkSchedule(days: PlanDay[], amounts: number[], dates: string[], reserve: number) {
+  if (!days.length || dates.length !== amounts.length ||
+      dates.some(date => !isChequeDate(date) || date < days[0].date || date > days[days.length - 1].date)) return null;
+  let lowest = Infinity;
+  let on = '';
+  for (const day of days) {
+    const paid = amounts.reduce((sum, amount, i) => sum + (dates[i] <= day.date ? paise(amount) : 0), 0);
+    if (paid && paise(day.balance) - paid < lowest) {
+      lowest = paise(day.balance) - paid;
+      on = day.date;
+    }
+  }
+  return { on, shortBy: Math.max(0, paise(reserve) - lowest) / 100 };
 }
 
 /** How you usually pay someone by cheque: how far ahead you date them, and how often. With no
@@ -154,10 +183,10 @@ export function coveredOn(days: PlanDay[], amount: number, date: string): boolea
 export function partyHabit(cheques: ChequeRow[], party?: string | null): PartyHabit {
   const wanted = (party ?? '').trim().toLowerCase();
   const given = cheques
-    .filter((cheque) => cheque.direction === 'out' && cheque.purpose === 'payment' && cheque.status !== 'cancelled')
+    .filter((cheque) => cheque.direction === 'out' && cheque.purpose === 'payment' && (cheque.status === 'cleared' || cheque.status === 'pending') && !cheque.reversed && isChequeDate(cheque.issued_on))
     .filter((cheque) => !wanted || cheque.party.trim().toLowerCase() === wanted)
     .sort((a, b) => a.issued_on.localeCompare(b.issued_on));
-  const gaps = given.filter((cheque) => cheque.cheque_date).map((cheque) => Math.max(0, daysBetween(cheque.issued_on, cheque.cheque_date!)));
+  const gaps = given.filter((cheque) => isChequeDate(cheque.cheque_date ?? '')).map((cheque) => Math.max(0, daysBetween(cheque.issued_on, cheque.cheque_date!)));
   const intervals: number[] = [];
   if (wanted) for (let index = 1; index < given.length; index += 1) intervals.push(daysBetween(given[index - 1].issued_on, given[index].issued_on));
   const last = given[given.length - 1];
@@ -167,47 +196,4 @@ export function partyHabit(cheques: ChequeRow[], party?: string | null): PartyHa
     everyDays: median(intervals.filter((days) => days > 0)),
     last: last ? { issuedOn: last.issued_on, chequeDate: last.cheque_date, amount: num(last.amount) } : null,
   };
-}
-
-export type DailyAverage = {
-  /** Money in on an average day. */
-  perDay: number;
-  /** How many days it is averaged over. */
-  days: number;
-  total: number;
-};
-
-/** The money your sales bring in on an average day: everything received over the last
- *  `windowDays` before today, divided by the days in that span (counted from the first day with any
- *  money in, so a business that started recently is not averaged with empty weeks). One plain figure
- *  the owner can check and change, rather than a per-weekday pattern a few big sales can skew. */
-export function dailyAverage(collections: CollectionDay[], today: string, windowDays = 30): DailyAverage {
-  const windowStart = addDays(today, -windowDays);
-  const inWindow = collections.filter((day) => day.date >= windowStart && day.date < today && num(day.amount) > 0);
-  if (inWindow.length === 0) return { perDay: 0, days: 0, total: 0 };
-  const first = inWindow.reduce((earliest, day) => (day.date < earliest ? day.date : earliest), inWindow[0].date);
-  const days = Math.max(1, daysBetween(first, today));
-  const total = inWindow.reduce((sum, day) => sum + num(day.amount), 0);
-  return { perDay: round2(total / days), days, total: round2(total) };
-}
-
-/** The same money in every day: what projectDays needs from a single daily figure. */
-export function flatPattern(perDay: number): CollectionPattern {
-  const value = Math.max(0, num(perDay));
-  return { byWeekday: [value, value, value, value, value, value, value], daysCovered: 0, total: 0 };
-}
-
-/** What makes up the projected figure at the end of `date`: the money in, split by where it comes
- *  from, and the cheques already given that will have been paid by then. */
-export function breakdown(days: PlanDay[], date: string): { sales: number; chequesIn: number; chequesOut: number } {
-  let sales = 0;
-  let chequesIn = 0;
-  let chequesOut = 0;
-  for (const day of days) {
-    if (day.date > date) break;
-    sales += day.expectedIn;
-    chequesIn += day.chequesIn;
-    chequesOut += day.chequesOut;
-  }
-  return { sales: round2(sales), chequesIn: round2(chequesIn), chequesOut: round2(chequesOut) };
 }

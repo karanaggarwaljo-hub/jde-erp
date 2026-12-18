@@ -55,6 +55,7 @@ export default function SuppliersPage() {
   const [supplierError, setSupplierError] = useState('');
   const [reminderSupplier, setReminderSupplier] = useState<Supplier | null>(null);
   const [feedback, setFeedback] = useState('');
+  const [paymentWarning, setPaymentWarning] = useState('');
   const [form, setForm] = useState(emptySupplierForm);
   // The supplier being edited, or null when adding one. Its name stays as it is: purchases and
   // payments are filed under it.
@@ -128,7 +129,9 @@ export default function SuppliersPage() {
   // Saved: the window has already written the payment (and any cheques) in one go.
   const paymentDone = async (paid: SupplierPaid) => {
     setPaying(null);
+    setPaymentWarning(paid.warning ?? '');
     await Promise.all([reloadSuppliers(), reloadPurchaseOrders()]);
+    if (paid.warning) { setFeedback(''); return; }
     setFeedback(
       `₹${paid.amount.toLocaleString('en-IN')} paid to ${paid.supplierName}` +
         (paid.cheques > 0 ? ` with ${paid.cheques} ${paid.cheques === 1 ? 'cheque' : 'cheques'}, now in the Cheques list` : '') +
@@ -214,6 +217,7 @@ export default function SuppliersPage() {
     </div>
 
     {feedback && <div className="alert alert-success mb-4" role="status">{feedback}</div>}
+    {paymentWarning && <div className="alert alert-warning mb-4" role="alert">{paymentWarning}</div>}
 
     <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
       <div className="tbl-toolbar">
@@ -370,6 +374,7 @@ export default function SuppliersPage() {
 
     {paying !== null && activeCompany && (
       <PaySupplierDialog
+        key={activeCompany.id}
         companyId={activeCompany.id}
         suppliers={suppliers}
         supplierId={paying || undefined}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bookLeaves, leavesOf, nextLeaf, nextLeaves, registerOrder, summarise, type ChequeBook, type ChequeRow } from '../lib/cheques';
+import { bookLeaves, dueDate, isChequeDate, leavesOf, nextLeaf, nextLeaves, registerOrder, summarise, type ChequeBook, type ChequeRow } from '../lib/cheques';
 
 const today = '2026-10-18';
 const cheque = (overrides: Partial<ChequeRow>): ChequeRow => ({
@@ -9,6 +9,21 @@ const cheque = (overrides: Partial<ChequeRow>): ChequeRow => ({
   source_table: 'supplier_payments', source_id: 'SPAY-1001', reversed: false, note: null, created_at: '2026-10-15T10:00:00Z', ...overrides,
 });
 const book: ChequeBook = { id: 'b1', account_id: 'hdfc', first_no: '000101', last_no: '000110', received_on: '2026-10-01', note: null };
+
+test('an invalid or missing date on a cheque falls back to the issue day', () => {
+  assert.equal(isChequeDate('2026-04-31'), false);
+  assert.equal(isChequeDate('2028-02-29'), true);
+  assert.equal(dueDate(cheque({ cheque_date: '2026-04-31' })), '2026-10-15');
+  assert.equal(dueDate(cheque({ cheque_date: null })), '2026-10-15');
+  assert.equal(dueDate(cheque({})), '2026-10-20');
+});
+
+test('overlapping books offer a free leaf only once and never re-offer spoiled leaves', () => {
+  const overlap = { ...book, id: 'b2', first_no: '000109', last_no: '000115', received_on: '2026-10-03' };
+  const used = bookLeaves(book).slice(0, 8).map((no) => cheque({ cheque_no: no }));
+  used.push(cheque({ cheque_no: '000110', status: 'cancelled' }));
+  assert.deepEqual(nextLeaves([overlap, book], used, 'hdfc', 3), ['000109', '000111', '000112']);
+});
 
 test('a book has every leaf from first to last, keeping the leading zeros', () => {
   const leaves = bookLeaves(book);

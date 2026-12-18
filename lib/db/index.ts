@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { BACKUP_TABLES, TABLES, isWritableTable, type TableName } from './schema';
 import { partPhotoPath } from '../part-photos';
 import { shopDay } from '../logbook';
+import { buildChequeForecast, HISTORY_DAYS, unregisteredOut, type ChequeForecast, type ForecastRows, type PendingSource } from '../cheque-forecast';
+import { addDays } from '../cheque-plan';
+import type { ChequeRow } from '../cheques';
 import type { StartFreshCounts } from '../start-fresh';
 import { listingFitment, type PartFitmentResult } from '../part-fitment';
 import { publicPhotos } from '../blog';
@@ -2298,37 +2301,53 @@ export async function listCheques(companyId: string): Promise<import('../cheques
     .eq('company_id', companyId).order('id', { ascending: true }).range(from, to) as unknown as PromiseLike<Page<import('../cheques').ChequeRow>>);
 }
 
-/** Money actually received each day since `from`, for planning cheques (lib/cheque-plan.ts):
- *  customer payments on their date, and what was paid at the counter on each bill (its paid figure
- *  less what later payments put against it) on the bill's date. A payment by cheque counts only
- *  once its cheque has cleared — one still to clear is counted on its own date as a cheque coming in. */
-export async function getCollections(companyId: string, from: string): Promise<import('../cheque-plan').CollectionDay[]> {
+/** One company's completed shop days and open supplier bills. Keep old orders and returns:
+ *  an unpaid order can predate the forecast window by months. Only the totals and due amounts
+ *  leave the server. A failed query must stop the estimate, never become zero payments. */
+export async function getChequeForecast(companyId: string, today: string, cheques: ChequeRow[]): Promise<ChequeForecast> {
   const client = getClient();
-  type Payment = { date: string; amount: number | string; method: string | null; cheque_status: string | null };
-  type Bill = { id: string; date: string; paid: number | string };
-  type Allocation = { invoice_id: string; amount: number | string };
-  const [payments, bills] = await Promise.all([
-    allPages<Payment>((start, end) => client.from('jde_payments_received').select('date, amount, method, cheque_status')
-      .eq('company_id', companyId).gte('date', from).order('id', { ascending: true }).range(start, end) as unknown as PromiseLike<Page<Payment>>),
-    allPages<Bill>((start, end) => client.from(supaTable('invoices')).select('id, date, paid')
-      .eq('company_id', companyId).gte('date', from).gt('paid', 0).order('id', { ascending: true }).range(start, end) as unknown as PromiseLike<Page<Bill>>),
+  const from = addDays(today, -HISTORY_DAYS);
+  const company = (table: string, columns: string) => client.from(table).select(columns).eq('company_id', companyId);
+  const recent = (table: string, columns: string) => company(table, columns).gte('date', from).lt('date', today);
+  const read = <K extends keyof ForecastRows>(query: () => ReturnType<typeof company>) =>
+    allPages<ForecastRows[K][number]>((start, end) =>
+      query().order('id').range(start, end) as unknown as PromiseLike<Page<ForecastRows[K][number]>>);
+
+  const [receipts, payments, expenses, invoices, purchases, suppliers, returns, refunds, entries] = await Promise.all([
+    read<'receipts'>(() => recent('jde_payments_received', 'date, amount, method')),
+    read<'payments'>(() => recent('jde_supplier_payments', 'date, amount, method')),
+    read<'expenses'>(() => recent('jde_expenses', 'date, amount, mode')),
+    read<'invoices'>(() => recent('jde_invoices', 'id, date, paid, status')),
+    read<'purchases'>(() => company('jde_purchase_orders', 'id, date, supplier, supplier_invoice_date, total, paid, status')),
+    read<'suppliers'>(() => company('jde_suppliers', 'name, terms, balance')),
+    read<'returns'>(() => company('jde_purchase_returns', 'purchase_order_id, total')),
+    // Today's refunds also reduce the paid figure on earlier invoices. Restore that
+    // figure before limiting the actual refund outflows to completed days.
+    read<'refunds'>(() => company('jde_sales_returns', 'id, invoice_id, created_at, refund_or_credit_amount')
+      .gt('refund_or_credit_amount', 0).gte('created_at', `${from}T00:00:00+05:30`)),
+    read<'entries'>(() => company('jde_money_entries', 'kind, source_id, amount').eq('method', 'cheque')
+      .in('kind', ['sale_counter', 'sale_refund', 'purchase_paid', 'purchase_payment'])),
   ]);
-  const allocated = new Map<string, number>();
-  const ids = bills.map((bill) => bill.id);
-  for (let index = 0; index < ids.length; index += 200) {
-    const chunk = ids.slice(index, index + 200);
-    const { data, error } = await client.from('jde_payment_allocations').select('invoice_id, amount').eq('company_id', companyId).in('invoice_id', chunk);
-    if (error) throw error;
-    for (const row of (data as Allocation[]) ?? []) allocated.set(row.invoice_id, (allocated.get(row.invoice_id) ?? 0) + (Number(row.amount) || 0));
-  }
-  const byDay = new Map<string, number>();
-  const add = (date: string, amount: number) => { if (amount > 0) byDay.set(date.slice(0, 10), (byDay.get(date.slice(0, 10)) ?? 0) + amount); };
-  for (const payment of payments) {
-    if (payment.method === 'cheque' && payment.cheque_status !== 'cleared') continue;
-    add(payment.date, Number(payment.amount) || 0);
-  }
-  for (const bill of bills) add(bill.date, Math.max(0, (Number(bill.paid) || 0) - (allocated.get(bill.id) ?? 0)));
-  return [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, amount]) => ({ date, amount: Math.round(amount * 100) / 100 }));
+
+  // Deduct all allocations to these documents, even one paid after the history window.
+  const purchaseIds = purchases.filter(row => row.date >= from && row.date < today).map(row => row.id);
+  const pending = (table: string) => allPages<PendingSource>((start, end) => {
+    const query = company(table, 'id, amount').eq('cheque_status', 'pending');
+    if (table === 'jde_money_entries') query.lt('amount', 0);
+    return query.order('id').range(start, end) as unknown as PromiseLike<Page<PendingSource>>;
+  });
+  const [allocations, supplierAllocations, supplier_payments, pendingExpenses, money_entries] = await Promise.all([
+    inChunks(invoices.map(row => row.id), ids => read<'allocations'>(() =>
+      company('jde_payment_allocations', 'invoice_id, amount').in('invoice_id', ids))),
+    inChunks(purchaseIds, ids => read<'supplierAllocations'>(() =>
+      company('jde_supplier_payment_allocations', 'po_id, amount').in('po_id', ids))),
+    pending('jde_supplier_payments'), pending('jde_expenses'), pending('jde_money_entries'),
+  ]);
+  const forecast = buildChequeForecast(today, cheques, {
+    receipts, payments, expenses, invoices, purchases, suppliers, returns, refunds, entries, allocations, supplierAllocations,
+  });
+  forecast.unregisteredOut = unregisteredOut(cheques, { supplier_payments, expenses: pendingExpenses, money_entries });
+  return forecast;
 }
 
 export async function listChequeBooks(companyId: string): Promise<import('../cheques').ChequeBook[]> {
@@ -2600,4 +2619,27 @@ export async function finishReferenceList(companyId: string, listId: string): Pr
   const { error: deleteError } = await client.from('jde_reference_lists').delete().eq('company_id', companyId).neq('id', listId);
   if (deleteError) throw deleteError;
   return rowCount;
+}
+
+/** Check a supplier payment before it changes the purchases. The register keeps stopped,
+ *  bounced and spoiled leaves too. Only a retry can refer to a leaf already in the book. */
+export async function supplierChequeHistory(companyId: string, accountId: string | null, numbers: string[], references: string[]): Promise<import('../supplier-cheques').SupplierChequeHistory> {
+  const client = getClient();
+  const [previous, leaves] = await Promise.all([
+    client.from('jde_supplier_payments').select('id, reference, supplier_id, date, amount')
+      .eq('company_id', companyId).in('reference', references),
+    accountId && numbers.length
+      ? client.from('jde_cheques').select('cheque_no, source_table, source_id')
+        .eq('company_id', companyId).eq('direction', 'out').eq('account_id', accountId).in('cheque_no', numbers)
+      : { data: [], error: null },
+  ]);
+  if (previous.error) throw previous.error;
+  if (leaves.error) throw leaves.error;
+  const payments = previous.data ?? [];
+  const used = leaves.data ?? [];
+  if (!payments.length) return { payments, used, registered: [] };
+  const { data, error } = await client.from('jde_cheques').select('account_id, cheque_no, cheque_date, source_id')
+    .eq('company_id', companyId).eq('source_table', 'supplier_payments').in('source_id', payments.map((row) => row.id));
+  if (error) throw error;
+  return { payments, used, registered: data ?? [] };
 }
