@@ -2,6 +2,19 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-19 — Recording money received: the button says why it is waiting
+
+You could not record ₹26,365.92 received against RKCPL LTD's bill 805: Record Payment stayed grey.
+
+- Record Payment needs the **amount received** to match what is **applied to the bills**, to the
+  paisa. The window now always says what is missing: no amount yet, nothing applied yet, an amount
+  not applied (for example ₹26,366 received against ₹26,365.92 due), or more applied than received.
+  When the two differ, a button sets the amount received to what is applied.
+- **Typing only into a bill's Apply box is now enough:** Amount Received fills itself with what is
+  applied. Typing your own amount still works; clear it to go back to following the bills.
+- A bill's balance is shown with its paise (₹26,365.92, not ₹26,366), so the figure you copy is the
+  real one.
+
 ## 2026-12-19 — No date, time or page title at the top of a printed bill
 
 You asked why "12/19/26, 10:38 AM … JDE ERP — Jai Durga Enterprises" printed at the top of the bill.

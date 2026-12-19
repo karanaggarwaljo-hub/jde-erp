@@ -9,6 +9,7 @@ import { receiveCustomerPayment, writeOffInvoiceBalance } from '@/lib/client-sal
 import { invoiceBalanceDue, isInvoiceOpen } from '@/lib/invoice-balance';
 import { keepEnterInsideForm, SAVE_SHORTCUT_HINT } from '@/lib/form-keys';
 import { shopDay } from '@/lib/logbook';
+import { checkPayment, rupees } from '@/lib/payment-entry';
 
 type Customer = { id: string; company_id: string; name: string; phone: string; email: string; gstin: string; address: string; type: string; balance: number };
 type Invoice = { id: string; company_id: string; customer: string; date: string; total: number; paid: number; status: string; settlement_write_off: number; };
@@ -54,6 +55,8 @@ export default function ReceivePaymentModal({ customerId, onClose, onRecorded }:
   const [selectedCustomerId, setSelectedCustomerId] = useState(customerId ?? '');
   const [date, setDate] = useState(todayIso());
   const [amount, setAmount] = useState(0);
+  // Until Amount Received is typed, it follows what is applied to the bills (lib/payment-entry.ts).
+  const [amountTyped, setAmountTyped] = useState(false);
   const [note, setNote] = useState('');
   const [moneyChoice, setMoneyChoice] = useState<MoneyChoice | null>(null);
   const [allocations, setAllocations] = useState<Record<string, number>>({});
@@ -100,7 +103,7 @@ export default function ReceivePaymentModal({ customerId, onClose, onRecorded }:
   // customer's open invoices oldest-first, up to each one's own balance. Every field it fills
   // stays a normal, editable input afterward — nothing is applied until Save is pressed.
   const fillOldestFirst = () => {
-    let remaining = amount;
+    let remaining = check.received;
     const next: Record<string, number> = {};
     for (const invoice of openInvoices) {
       if (remaining <= 0) break;
@@ -114,17 +117,14 @@ export default function ReceivePaymentModal({ customerId, onClose, onRecorded }:
 
   const settledShortInvoices = openInvoices.filter((invoice) => settleShort[invoice.id] && shortfallOn(invoice) > 0.01);
   const totalWriteOff = settledShortInvoices.reduce((sum, invoice) => sum + shortfallOn(invoice), 0);
-  const totalAllocated = Object.values(allocations).reduce((sum, value) => sum + value, 0);
-  const remainder = Math.round((amount - totalAllocated) * 100) / 100;
-  const balanced = amount > 0 && Math.abs(remainder) <= 0.01 && Object.keys(allocations).length > 0;
+  const check = checkPayment({ amount, amountTyped, allocations });
+  const balanced = check.ready;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!activeCompany || !selectedCustomer) return;
     if (!balanced) {
-      setError(remainder > 0
-        ? `₹${money(remainder)} of this payment hasn't been applied to an invoice yet.`
-        : `₹${money(-remainder)} more has been applied than the payment amount — check the amounts entered.`);
+      setError(check.problem);
       return;
     }
 
@@ -135,7 +135,7 @@ export default function ReceivePaymentModal({ customerId, onClose, onRecorded }:
         companyId: activeCompany.id,
         customerId: selectedCustomer.id,
         date,
-        amount,
+        amount: check.received,
         note,
         money: moneyChoice,
         allocations: Object.entries(allocations).map(([invoiceId, value]) => ({ invoiceId, amount: value })),
@@ -211,7 +211,15 @@ export default function ReceivePaymentModal({ customerId, onClose, onRecorded }:
             <div className="form-grid-2">
               <div className="form-group">
                 <label className="form-label">Amount Received (₹)</label>
-                <input required type="number" min="0.01" step="0.01" className="form-input" disabled={saving} value={amount || ''} onChange={(event) => setAmount(Number(event.target.value))} />
+                <input required type="number" min="0.01" step="0.01" className="form-input" disabled={saving}
+                  aria-label="Amount received"
+                  value={amountTyped ? (amount || '') : (check.applied || '')}
+                  onChange={(event) => {
+                    // Cleared, it goes back to following the bills below.
+                    setAmountTyped(event.target.value.trim() !== '');
+                    setAmount(Number(event.target.value));
+                  }} />
+                {!amountTyped && check.applied > 0 && <span className="text-muted text-sm">The total applied to the bills below.</span>}
               </div>
               <div className="form-group">
                 <label className="form-label">Note (optional)</label>
@@ -227,7 +235,7 @@ export default function ReceivePaymentModal({ customerId, onClose, onRecorded }:
               <div>
                 <div className="flex justify-between items-center mb-2">
                   <strong style={{ fontSize: '13px' }}>Apply to invoices</strong>
-                  <button type="button" className="btn btn-ghost btn-sm" disabled={saving || amount <= 0 || openInvoices.length === 0} onClick={fillOldestFirst}>
+                  <button type="button" className="btn btn-ghost btn-sm" disabled={saving || check.received <= 0 || openInvoices.length === 0} onClick={fillOldestFirst}>
                     <Wand2 size={13} /> Fill oldest first
                   </button>
                 </div>
@@ -245,7 +253,7 @@ export default function ReceivePaymentModal({ customerId, onClose, onRecorded }:
                             <tr key={invoice.id}>
                               <td className="font-semibold">{invoice.id}</td>
                               <td>{invoice.date}</td>
-                              <td className="text-right">₹{money(due)}</td>
+                              <td className="text-right">₹{rupees(due)}</td>
                               <td className="text-right">
                                 <input
                                   type="number" min="0" max={due} step="0.01" className="form-input text-right" disabled={saving}
@@ -259,7 +267,7 @@ export default function ReceivePaymentModal({ customerId, onClose, onRecorded }:
                                   <label className="flex items-center gap-2 text-sm" style={{ cursor: saving ? 'default' : 'pointer' }}>
                                     <input type="checkbox" disabled={saving} checked={Boolean(settleShort[invoice.id])}
                                       onChange={(event) => setSettleShort((current) => ({ ...current, [invoice.id]: event.target.checked }))} />
-                                    <span>Write off ₹{money(shortfallOn(invoice))}</span>
+                                    <span>Write off ₹{rupees(shortfallOn(invoice))}</span>
                                   </label>
                                 ) : <span className="text-muted text-sm">—</span>}
                               </td>
@@ -271,16 +279,28 @@ export default function ReceivePaymentModal({ customerId, onClose, onRecorded }:
                   </div>
                 )}
 
-                {amount > 0 && (
-                  <p className={`text-sm ${balanced ? 'text-success' : 'text-muted'}`} style={{ marginTop: '8px' }}>
-                    Applied ₹{money(totalAllocated)} of ₹{money(amount)}
-                    {!balanced && remainder > 0 ? ` — ₹${money(remainder)} left to apply` : ''}
+                {(check.received > 0 || check.applied > 0) && (
+                  <p className={`text-sm ${balanced ? 'text-success' : 'text-muted'}`} style={{ marginTop: '8px' }} data-testid="payment-applied">
+                    Applied ₹{rupees(check.applied)} of ₹{rupees(check.received)}
                   </p>
+                )}
+                {!balanced && check.problem && (
+                  <div className="alert alert-warning text-sm" role="status" style={{ marginTop: '8px' }} data-testid="payment-problem">
+                    <div>
+                      {check.problem}
+                      {check.suggestReceived !== null && (
+                        <button type="button" className="btn btn-secondary btn-sm" style={{ marginLeft: 8 }} disabled={saving}
+                          onClick={() => { setAmountTyped(true); setAmount(check.suggestReceived ?? 0); }}>
+                          Make amount received ₹{rupees(check.suggestReceived)}
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 )}
 
                 {totalWriteOff > 0 && (
                   <p className="text-muted text-sm" style={{ marginTop: '4px' }}>
-                    ₹{money(totalWriteOff)} on {settledShortInvoices.length === 1 ? '1 invoice' : `${settledShortInvoices.length} invoices`} will be
+                    ₹{rupees(totalWriteOff)} on {settledShortInvoices.length === 1 ? '1 invoice' : `${settledShortInvoices.length} invoices`} will be
                     written off — {selectedCustomer.name} stops owing it, and it is recorded as forgiven, never as money received.
                   </p>
                 )}
@@ -289,7 +309,9 @@ export default function ReceivePaymentModal({ customerId, onClose, onRecorded }:
           </div>
 
           <div className="modal-footer">
-            <span className="text-muted text-sm" style={{ marginRight: 'auto' }}>{SAVE_SHORTCUT_HINT}</span>
+            <span className={`text-sm ${balanced ? 'text-muted' : 'text-warning'}`} style={{ marginRight: 'auto' }}>
+              {balanced || !check.problem ? SAVE_SHORTCUT_HINT : 'Record Payment unlocks when the amount received matches what is applied to the bills.'}
+            </span>
             <button type="button" className="btn btn-secondary" disabled={saving} onClick={onClose}>Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={saving || !balanced}>{saving ? 'Saving…' : 'Record Payment'}</button>
           </div>
