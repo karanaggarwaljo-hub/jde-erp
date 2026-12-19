@@ -1,7 +1,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
 import { BACKUP_TABLES, TABLES, isWritableTable, type TableName } from './schema';
-import { partPhotoPath } from '../part-photos';
+import { photoExtension, ownPhotoPath, productPhotoPath, type PhotoSource } from '../part-photos';
+export { isSupportedCatalogImageType } from '../part-photos';
 import { shopDay } from '../logbook';
 import { buildChequeForecast, forecastHistory, unregisteredOut, type ChequeForecast, type ForecastRows, type PendingSource } from '../cheque-forecast';
 import type { ChequeRow } from '../cheques';
@@ -1121,32 +1122,15 @@ export async function getCompanyPublicContact(companyId: string): Promise<{ cont
 }
 
 const CATALOG_IMAGE_BUCKET = 'jde-catalog-images';
-const CATALOG_IMAGE_EXTENSIONS: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-};
 
-export function isSupportedCatalogImageType(mimeType: string): boolean {
-  return mimeType in CATALOG_IMAGE_EXTENSIONS;
-}
-
-/** Uploads/replaces the one approved image for a catalog row (service-role only — the bucket
- *  has no client-writable storage.objects policy, matching every other write path in this app)
- *  and returns its public URL. Path is keyed by catalogId only, so re-uploading always replaces
- *  the current image; switching image format on a re-upload leaves the old-extension file
- *  orphaned in storage (harmless — not linked from anywhere once image_url is overwritten). */
-export async function uploadCatalogImage(catalogId: string, base64: string, mimeType: string): Promise<string> {
-  const ext = CATALOG_IMAGE_EXTENSIONS[mimeType];
-  if (!ext) throw new Error('Unsupported image type — please use JPEG, PNG, or WebP.');
-  const path = `${catalogId}.${ext}`;
-  const buffer = Buffer.from(base64, 'base64');
-  const { error } = await getClient()
-    .storage.from(CATALOG_IMAGE_BUCKET)
-    .upload(path, buffer, { contentType: mimeType, upsert: true });
+/** Store first, then switch the database pointer. A failed save cannot
+ * overwrite the picture already shown on the website. */
+export async function uploadProductPhoto(source: PhotoSource, base64: string, mimeType: string) {
+  const path = productPhotoPath(source, mimeType);
+  const bucket = getClient().storage.from(CATALOG_IMAGE_BUCKET);
+  const { error } = await bucket.upload(path, Buffer.from(base64, 'base64'), { contentType: mimeType, upsert: false });
   if (error) throw error;
-  const { data } = getClient().storage.from(CATALOG_IMAGE_BUCKET).getPublicUrl(path);
-  return data.publicUrl;
+  return { url: bucket.getPublicUrl(path).data.publicUrl, path };
 }
 
 /** Where daily database snapshots live. Deliberately a PRIVATE bucket, unlike jde-catalog-images
@@ -1477,8 +1461,7 @@ export async function getPartOverviewRows(companyId: string, productId: string):
  *  never keeps showing it. The post is not changed here: the Blog screen saves the address into
  *  the post's photo slot, as an ordinary audited edit. */
 export async function uploadBlogPhoto(companyId: string, postId: string, base64: string, mimeType: string): Promise<string> {
-  const ext = CATALOG_IMAGE_EXTENSIONS[mimeType];
-  if (!ext) throw new Error('Please use a JPEG, PNG or WebP photo.');
+  const ext = photoExtension(mimeType);
   const safe = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '');
   const path = `blog-photos/${safe(companyId)}/${safe(postId)}-${Date.now()}.${ext}`;
   const { error } = await getClient()
@@ -1488,37 +1471,28 @@ export async function uploadBlogPhoto(companyId: string, postId: string, base64:
   return getClient().storage.from(CATALOG_IMAGE_BUCKET).getPublicUrl(path).data.publicUrl;
 }
 
-/** Stores the owner's own photo of a part in the catalog's public bucket, under part-photos/, and
- *  returns where it went. A new file every time — see partPhotoPath — so a browser that cached the
- *  old photo never keeps showing it. */
-export async function uploadPartPhoto(companyId: string, productId: string, base64: string, mimeType: string): Promise<{ url: string; path: string }> {
-  if (!isSupportedCatalogImageType(mimeType)) throw new Error('Please use a JPEG, PNG or WebP photo.');
-  const path = partPhotoPath(companyId, productId, mimeType, Date.now());
-  const { error } = await getClient()
-    .storage.from(CATALOG_IMAGE_BUCKET)
-    .upload(path, Buffer.from(base64, 'base64'), { contentType: mimeType, upsert: false });
+/** One transaction switches the part and its linked, already published pictures.
+ * A missing part or a company mismatch changes nothing. */
+export async function setPartPhoto(companyId: string, productId: string, url: string | null) {
+  const { data, error } = await getClient().rpc('jde_save_part_photo', {
+    p_company_id: companyId, p_product_id: productId, p_image_url: url,
+  });
   if (error) throw error;
-  const { data } = getClient().storage.from(CATALOG_IMAGE_BUCKET).getPublicUrl(path);
-  return { url: data.publicUrl, path };
+  return data as { row: Record<string, unknown>; previous: string | null; listings: number } | null;
 }
 
-/** Points a part at a photo, or at none. Scoped to the company, so another company's part id
- *  changes nothing. Returns the updated part and the photo it had before, or undefined when the
- *  part is not this company's. */
-export async function setPartPhoto(
-  companyId: string,
-  productId: string,
-  url: string | null,
-): Promise<{ row: Record<string, unknown>; previous: string | null } | undefined> {
-  const client = getClient();
-  const { data: before, error: readError } = await client
-    .from('jde_products').select('image_url').eq('company_id', companyId).eq('id', productId).maybeSingle();
-  if (readError) throw readError;
-  if (!before) return undefined;
-  const { data, error } = await client
-    .from('jde_products').update({ image_url: url }).eq('company_id', companyId).eq('id', productId).select('*').single();
-  if (error) throw error;
-  return { row: data as Record<string, unknown>, previous: (before as { image_url: string | null }).image_url ?? null };
+/** Removing a Stock photo may leave a website listing still using it.
+ * If checking references fails, keep the file. */
+export async function tidyPartPhoto(url: string | null): Promise<boolean> {
+  const path = ownPhotoPath(url);
+  if (!url || !path) return false;
+  try {
+    if (await isPictureInUse(url)) return false;
+    return await removeStoredPartPhoto(path);
+  } catch (error) {
+    console.error('Could not tidy up a part photo:', error);
+    return false;
+  }
 }
 
 /** Deletes a stored part photo's file. Best effort: the part no longer points at it either way,

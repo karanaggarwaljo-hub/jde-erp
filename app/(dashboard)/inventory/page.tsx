@@ -1221,7 +1221,7 @@ export default function InventoryPage() {
                       </button>
                       {/* Change (or add) the photo straight from the row; the owner could not find how. */}
                       <button className="btn btn-ghost btn-sm" aria-label={`${p.image_url ? 'Change' : 'Add'} the photo of ${p.name}`}
-                        title={p.image_url ? 'Change photo' : 'Add photo'} disabled={photoSaving === p.id} onClick={() => pickPhotoFor(p.id)}>
+                        title="New photos also update published website listings" disabled={photoSaving === p.id} onClick={() => pickPhotoFor(p.id)}>
                         <Camera size={14} />
                       </button>
                       <RowMenu

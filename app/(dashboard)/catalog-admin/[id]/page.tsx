@@ -244,8 +244,7 @@ export default function CatalogAdminDetailPage() {
   /** Takes the photo off this listing, so it needs a new one before it can be published. Not
    *  offered while the listing is published: a live listing always has a photo (canPublish), so
    *  there the photo is replaced by uploading or generating a new one, or the listing is
-   *  unpublished first. The stored file is left where it is: nothing points at it any more, and the
-   *  next photo for this listing is written over the same name. */
+   *  unpublished first. The file may still be used by Stock. */
   const removeImage = async () => {
     if (row.publication_status === 'published') return;
     if (!window.confirm('Remove this photo from the listing? You can choose or generate a new one afterwards.')) return;
@@ -496,7 +495,7 @@ export default function CatalogAdminDetailPage() {
                 <img src={row.image_url} alt={row.title} style={{ width: '160px', height: '160px', objectFit: 'contain', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-default)' }} />
                 {row.publication_status === 'published' ? (
                   <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                    This listing is on the website, so it must keep a photo. Upload or generate a new one to replace it, or unpublish it first to remove it.
+                    Uploading or generating a replacement updates the live website automatically. Unpublish first to remove the photo.
                   </span>
                 ) : (
                   <button type="button" className="btn btn-ghost btn-sm" style={{ color: 'var(--color-danger)', alignSelf: 'flex-start' }} disabled={imageBusy} onClick={removeImage}>

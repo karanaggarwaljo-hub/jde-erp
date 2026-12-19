@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { catalogPhotoIndex, ownPhotoPath, partPhotoPath, photoOf } from '../lib/part-photos';
+import { catalogPhotoIndex, ownPhotoPath, productPhotoPath, photoOf } from '../lib/part-photos';
 
 const BASE = 'https://jjvoccqrsmsrrcqfxdjc.supabase.co/storage/v1/object/public/jde-catalog-images/';
 
@@ -42,9 +42,20 @@ test('when one part has two catalog pictures, the newest wins', () => {
   assert.equal(catalog.get('kit'), BASE + 'new.jpg');
 });
 
-test('each upload gets its own safe name inside the part-photos folder', () => {
-  assert.equal(partPhotoPath('6d0e-39', 'abc/../x', 'image/jpeg', 42), 'part-photos/6d0e-39/abcx-42.jpg');
-  assert.equal(partPhotoPath('c', 'p', 'image/webp', 1), 'part-photos/c/p-1.webp');
+test('each replacement changes the public URL even for the same kind of photo and format', () => {
+  for (const source of ['own', 'catalog'] as const) {
+    const path = productPhotoPath(source, 'image/jpeg');
+    assert.notEqual(path, productPhotoPath(source, 'image/jpeg'));
+    assert.match(path, source === 'own' ? /^part-photos\/[a-f0-9-]+\.jpg$/ : /^catalog-photos\/[a-f0-9-]+\.jpg$/);
+    assert.equal(ownPhotoPath(BASE + path), source === 'own' ? path : null);
+  }
+});
+
+test('website photos preserve their format and reject invalid types', () => {
+  assert.match(productPhotoPath('catalog', 'image/png'), /\.png$/);
+  assert.match(productPhotoPath('catalog', 'image/webp'), /\.webp$/);
+  assert.throws(() => productPhotoPath('catalog', 'image/svg+xml'));
+  assert.throws(() => productPhotoPath('catalog', 'constructor'));
 });
 
 test('only a part photo’s own file is ever tidied up, never a catalog picture', () => {

@@ -277,11 +277,7 @@ export default function PartDetailModal({ companyId, productId, onOpenPart, onCl
                   {fitmentError && <p className="form-error" role="alert" style={{ marginBottom: 10 }}>{fitmentError}</p>}
                   {fitmentNote && !editingFitment && <p className="text-muted" role="status" style={{ fontSize: 12, marginBottom: 10 }}>{fitmentNote}</p>}
                   <div className="text-muted" style={{ fontSize: 12, marginBottom: 8 }}>
-                    {photo?.source === 'own'
-                      ? 'Your photo of this part.'
-                      : photo?.source === 'catalog'
-                        ? 'Picture from your Website Catalog. Add your own photo and it is used instead.'
-                        : 'No photo yet. Add one so this part is known on sight.'}
+                    A new photo also updates this part’s published website listings.
                   </div>
                   <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
                     <button className="btn btn-secondary btn-sm" disabled={photoBusy} onClick={() => photoInput.current?.click()}>
@@ -290,7 +286,7 @@ export default function PartDetailModal({ companyId, productId, onOpenPart, onCl
                     {photo?.source === 'own' && (
                       <button className="btn btn-ghost btn-sm" disabled={photoBusy}
                         onClick={() => void changePhoto(() => removePartPhoto(companyId, productId))}>
-                        Remove photo
+                        Remove from Stock
                       </button>
                     )}
                   </div>
