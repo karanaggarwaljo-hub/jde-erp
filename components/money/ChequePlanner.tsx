@@ -6,7 +6,7 @@ import { money } from '@/lib/money';
 import type { ChequeForecast } from '@/lib/cheque-forecast';
 import type { ChequeRow } from '@/lib/cheques';
 import type { ChequeDraft, DateGap } from '@/lib/cheque-split';
-import { checkSchedule, projectDays, suggestSchedule, weekday } from '@/lib/cheque-plan';
+import { checkSchedule, issuedPayments, projectDays, suggestSchedule, weekday } from '@/lib/cheque-plan';
 
 type Snapshot = { forecast: ChequeForecast; cheques: ChequeRow[]; today: string };
 const rupees = (amount: number) => `₹${money(amount)}`;
@@ -36,13 +36,25 @@ export function useChequePlan(companyId: string, party: string, amounts: number[
       try {
         const res = await fetch(`/api/cheques?plan=1&companyId=${encodeURIComponent(companyId)}`, { signal: controller.signal, cache: 'no-store' });
         const data = await parseJsonOrThrow(res, 'Could not load the forecast.') as Snapshot;
-        if (!data?.forecast || !Array.isArray(data.cheques)) throw new Error('Incomplete forecast');
+        if (!data?.forecast?.history || !Array.isArray(data.cheques)) throw new Error('Incomplete forecast');
         if (!controller.signal.aborted) setSnapshot(data);
       } catch {
         if (!controller.signal.aborted) setFailed(true);
       }
     })();
-    return () => controller.abort();
+    // Pick up cheques issued in another tab before offering a date again.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        setSnapshot(null);
+        setFailed(false);
+        setRevision(value => value + 1);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      controller.abort();
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [companyId, revision]);
 
   const refresh = () => {
@@ -67,7 +79,7 @@ export function useChequePlan(companyId: string, party: string, amounts: number[
 
   return {
     snapshot, failed, refresh, bank, setBank, keep, setKeep, salesText, setSales, spendingText, setSpending,
-    projection, schedule, reserve, amounts, ready, party, valid,
+    projection, schedule, reserve, amounts, ready, party, valid, automatic: sales === null && spending === null,
   };
 }
 
@@ -90,6 +102,8 @@ export function PlanFields({ plan, entered, onUse, disabled }: {
   if (!snapshot) return <p className="text-sm text-muted" role="status">Checking sales, purchases and outstanding cheques…</p>;
 
   const { forecast } = snapshot;
+  const issued = projection?.issued ?? issuedPayments(snapshot.cheques, snapshot.today);
+  const { history } = forecast;
   const days = projection?.days ?? [];
   const dates = schedule?.dates ?? [];
   const first = days.find(day => day.date === dates[0]);
@@ -117,22 +131,37 @@ export function PlanFields({ plan, entered, onUse, disabled }: {
       {!!forecast.unregisteredOut && <p className="text-sm text-danger" role="alert">
         Reserved {rupees(forecast.unregisteredOut)} today for pending payments missing from the cheque register. Check the Log Book.
       </p>}
-      <details className="text-sm" open={forecast.receiptDays < 2}>
+      <details className="text-sm">
         <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
-          Edit daily estimates · {rupees(Number(plan.salesText))} in, {rupees(Number(plan.spendingText))} out
+          {plan.automatic ? 'Last 3 months · Automatic' : 'Custom estimate'} · Daily collections {rupees(Number(plan.salesText))} · Daily spending {rupees(Number(plan.spendingText))}
         </summary>
         <p className="text-muted" style={{ margin: '8px 0' }}>
-          Last 30 complete days · {rupees(forecast.salesTotal)} from customers on {forecast.receiptDays} days,
+          {pretty(history.from)} to {pretty(history.through)} · {rupees(forecast.salesTotal)} collected on {forecast.receiptDays} days,
           {' '}{rupees(forecast.purchasesTotal)} for purchases and {rupees(forecast.expensesTotal)} for expenses.
-          {' '}Spending excludes cheque payments. Adjust for future purchases and expenses beyond existing bills.
+          {' '}Averages include all {history.days} days. Issued cheques and open bills are deducted separately.
         </p>
+        <p className="text-sm">Optional adjustments for this plan</p>
         <div className="form-grid-2">
           {field('sales', 'Daily receipts (₹)', plan.salesText, plan.setSales)}
           {field('spending', 'Daily spending (₹)', plan.spendingText, plan.setSpending)}
         </div>
-        <button type="button" className="btn btn-ghost btn-sm" disabled={disabled} onClick={() => { plan.setSales(null); plan.setSpending(null); }}>Reset estimates</button>
+        <button type="button" className="btn btn-ghost btn-sm" disabled={disabled || plan.automatic} onClick={() => { plan.setSales(null); plan.setSpending(null); }}>Use automatic estimates</button>
       </details>
-      {forecast.receiptDays < 2 && <p className="text-sm text-warning">Too little sales history to predict receipts. The default is ₹0 per day.</p>}
+      {plan.automatic && forecast.receiptDays < 2 && <p className="text-sm text-warning">{forecast.receiptDays === 0 ? 'No collections recorded in this period. Expected collections are ₹0.' : 'Only one day of collections was recorded. The daily average may be unreliable.'}</p>}
+      {issued.count > 0 ? (
+        <details className="text-sm">
+          <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
+            {issued.count} issued {issued.count === 1 ? 'cheque' : 'cheques'} awaiting clearance · {rupees(issued.total)}
+          </summary>
+          {Array.from(issued.byDate).sort(([a], [b]) => a.localeCompare(b)).map(([date, value]) => (
+            <div key={date} className="flex justify-between gap-2">
+              <span>{date === snapshot.today ? 'Today or overdue' : pretty(date)}</span><span>{rupees(value / 100)}</span>
+            </div>
+          ))}
+          <p className="text-muted">Each amount is deducted on its due date. Overdue cheques count today.</p>
+        </details>
+      ) : <p className="text-sm text-muted">No issued cheques pending in the register.</p>}
+      {!!projection?.reservedLater && <p className="text-sm text-muted">{rupees(projection.reservedLater)} due after {pretty(end.date)} is reserved by the end of this forecast.</p>}
       {entered && !plan.ready && <p className="text-sm text-warning">Check the payment and cheque amounts to see suggested dates.</p>}
       {plan.bank && !plan.valid && <p className="form-error">Use amounts with up to two decimals. Only your bank balance can be negative.</p>}
       {shortfall && (plan.ready || !entered) && <p className="text-sm text-danger" role="alert">

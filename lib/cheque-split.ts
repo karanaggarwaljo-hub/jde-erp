@@ -52,7 +52,7 @@ function addDays(day: string, days: number): string {
 }
 
 /** The same day of a later month, or that month's last day when it is shorter (31 Jan → 28 Feb). */
-function addMonths(day: string, months: number): string {
+export function addMonths(day: string, months: number): string {
   const target = new Date(`${day}T00:00:00Z`);
   const date = target.getUTCDate();
   target.setUTCMonth(target.getUTCMonth() + months + 1, 0);
