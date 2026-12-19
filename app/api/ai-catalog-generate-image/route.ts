@@ -1,6 +1,6 @@
 import { GoogleGenAI, createPartFromBase64, createUserContent } from '@google/genai';
 import { aiFailureResponse, friendlyAiErrorMessage } from '@/lib/ai/friendly-error';
-import { updateRow, uploadCatalogImage } from '@/lib/db';
+import { updateRow, uploadProductPhoto } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 // Fetching a reference image, calling Gemini, and writing the result to Supabase can together
@@ -108,7 +108,7 @@ export async function POST(request: Request) {
     }
 
     const mimeType = imagePart.inlineData.mimeType || 'image/png';
-    const imageUrl = await uploadCatalogImage(catalogId, imagePart.inlineData.data, mimeType);
+    const { url: imageUrl } = await uploadProductPhoto('catalog', imagePart.inlineData.data, mimeType);
     const row = await updateRow('catalog_products', catalogId, {
       image_url: imageUrl,
       image_status: 'ready',

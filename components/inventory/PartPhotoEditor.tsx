@@ -50,7 +50,7 @@ export default function PartPhotoEditor({ companyId, productId, name, photo, onC
       <PartPhoto url={photo?.url} name={name} size={88} busy={busy} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
         <span className="text-muted text-sm">
-          {busy ? 'Saving the photo…' : own ? 'Your photo of this part.' : photo ? 'Picture from your website. Add your own to use it instead.' : 'No photo yet.'}
+          {busy ? 'Saving the photo…' : 'A new photo also updates this part’s published website listings.'}
         </span>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <label className={`btn btn-secondary btn-sm${busy ? ' is-disabled' : ''}`} style={{ cursor: busy ? 'default' : 'pointer' }}>
@@ -64,7 +64,7 @@ export default function PartPhotoEditor({ companyId, productId, name, photo, onC
           {own && (
             <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
               onClick={() => { if (window.confirm(`Remove the photo of ${name}?`)) void run(() => removePartPhoto(companyId, productId), `Photo of ${name} removed.`); }}>
-              <Trash2 size={14} /> Remove
+              <Trash2 size={14} /> Remove from Stock
             </button>
           )}
         </div>

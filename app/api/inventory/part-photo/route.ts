@@ -1,8 +1,7 @@
 import { after } from 'next/server';
 import { checkCompanyAccess } from '@/lib/auth/dal';
-import { dbErrorMessage, isSupportedCatalogImageType, removeStoredPartPhoto, setPartPhoto, uploadPartPhoto } from '@/lib/db';
+import { dbErrorMessage, isSupportedCatalogImageType, removeStoredPartPhoto, setPartPhoto, tidyPartPhoto, uploadProductPhoto } from '@/lib/db';
 import { recordAudit } from '@/lib/audit-log';
-import { ownPhotoPath } from '@/lib/part-photos';
 import { sendPartPhotoToDrive } from '@/lib/parts-drive';
 
 /** The photo follows into the company's Google Drive (Parts catalogue/Photos) after the answer is
@@ -45,19 +44,18 @@ export async function POST(request: Request) {
   if (!access.ok) return Response.json({ error: access.error }, { status: access.status });
 
   try {
-    const stored = await uploadPartPhoto(companyId, productId, base64, mimeType);
+    const stored = await uploadProductPhoto('own', base64, mimeType);
     const result = await setPartPhoto(companyId, productId, stored.url);
     if (!result) {
       await removeStoredPartPhoto(stored.path);
       return Response.json({ error: 'That part is not in this company.' }, { status: 404 });
     }
-    const old = ownPhotoPath(result.previous);
-    if (old && old !== stored.path) await removeStoredPartPhoto(old);
+    await tidyPartPhoto(result.previous);
 
     await recordAudit({
       companyId, action: 'products.photo', entity: 'products', entityId: productId,
       summary: `${result.previous ? 'Changed' : 'Added'} the photo of ${String(result.row.name ?? 'a part')}`,
-      details: { image_url: stored.url, previous: result.previous },
+      details: { image_url: stored.url, previous: result.previous, published_listings_updated: result.listings },
     });
     followInDrive(companyId, productId);
     return Response.json(result.row);
@@ -81,8 +79,7 @@ export async function DELETE(request: Request) {
   try {
     const result = await setPartPhoto(companyId, productId, null);
     if (!result) return Response.json({ error: 'That part is not in this company.' }, { status: 404 });
-    const old = ownPhotoPath(result.previous);
-    if (old) await removeStoredPartPhoto(old);
+    await tidyPartPhoto(result.previous);
     if (result.previous) {
       await recordAudit({
         companyId, action: 'products.photo', entity: 'products', entityId: productId,
