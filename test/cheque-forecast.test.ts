@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildChequeForecast, type ForecastRows } from '../lib/cheque-forecast';
+import { buildChequeForecast, forecastHistory, type ForecastRows } from '../lib/cheque-forecast';
+import { projectDays, suggestSchedule } from '../lib/cheque-plan';
 import type { ChequeRow } from '../lib/cheques';
 
 const today = '2026-11-01';
@@ -21,15 +22,38 @@ function forecast(rows: Partial<ForecastRows>, cheques: ChequeRow[] = []) {
   });
 }
 
-test('one receipt day, even with several sales, is not a daily income estimate', () => {
+test('the rolling three months end yesterday and clamp at month end', () => {
+  assert.deepEqual(forecastHistory(today), { from: '2026-08-01', through: '2026-10-31', days: 92 });
+  assert.deepEqual(forecastHistory('2024-05-31'), { from: '2024-02-29', through: '2024-05-30', days: 92 });
+  assert.deepEqual(forecastHistory('2026-03-15'), { from: '2025-12-15', through: '2026-03-14', days: 90 });
+  assert.equal(forecast({}).salesPerDay, 0);
+});
+
+test('one receipt day is averaged over every day in the three months', () => {
   const result = forecast({
-    invoices: [invoice, { ...invoice, date: today }, { ...invoice, date: '2026-10-01' },
+    invoices: [invoice, { ...invoice, date: today }, { ...invoice, date: '2026-07-31' },
       { ...invoice, status: 'draft' }, { ...invoice, status: 'cancelled' }],
     receipts: [{ date, amount: 10000, method: null }],
   });
   assert.equal(result.salesTotal, 10100);
   assert.equal(result.receiptDays, 1);
-  assert.equal(result.salesPerDay, 0);
+  assert.equal(result.salesPerDay, 109.78);
+});
+
+test('three months of collections and purchases drive dates, with issued cheques counted separately', () => {
+  const result = forecast({
+    invoices: [{ ...invoice, date: '2026-08-01', paid: 46000 }, { ...invoice, date: '2026-09-14', paid: 46000 }],
+    purchases: [{ ...order, date: '2026-08-02', total: 18400, paid: 18400 }],
+    payments: [{ date, amount: 4000, method: 'cheque' }],
+  });
+  assert.equal(result.salesPerDay, 1000);
+  assert.equal(result.spendingPerDay, 200);
+  const inputs = { ...result, today, startBalance: 1000, party: '', amounts: [2400] };
+  const pending: ChequeRow = { ...cheque, direction: 'out', status: 'pending', issued_on: '2026-07-01', cheque_date: '2026-11-06', amount: 4000 };
+  const plan = (cheques: ChequeRow[]) => suggestSchedule(projectDays({ ...inputs, cheques }).days, inputs.amounts, 'same');
+  assert.deepEqual(plan([]).dates, ['2026-11-04']);
+  assert.deepEqual(plan([pending]).dates, ['2026-11-09']);
+  assert.deepEqual(plan([{ ...pending, status: 'cleared' }]).dates, ['2026-11-04']);
 });
 
 test('allocations and counter cheques do not inflate receipts, and only actual clearance counts', () => {
@@ -41,13 +65,13 @@ test('allocations and counter cheques do not inflate receipts, and only actual c
   }, [
     cheque, { ...cheque, source_table: 'payments_received', source_id: 'R1', amount: 20, status_on: '2026-10-31' },
     { ...cheque, amount: 10, status: 'pending' }, { ...cheque, status: 'bounced' },
-    { ...cheque, status_on: today }, { ...cheque, status_on: '2026-10-01' }, { ...cheque, direction: 'out' },
+    { ...cheque, status_on: today }, { ...cheque, status_on: '2026-07-31' }, { ...cheque, direction: 'out' },
     { ...cheque, purpose: 'security' }, { ...cheque, reversed: true },
   ]);
   // 70.03 at the counter + 40 separately paid + 50 cleared, across three days.
   assert.equal(result.salesTotal, 160.03);
   assert.equal(result.receiptDays, 3);
-  assert.equal(result.salesPerDay, 5.33);
+  assert.equal(result.salesPerDay, 1.73);
 });
 
 test('cash refunds reduce receipts once, using the Indian shop day, with cheque refunds handled separately', () => {
@@ -63,7 +87,7 @@ test('cash refunds reduce receipts once, using the Indian shop day, with cheque 
 
 test('spending rounds up after excluding cheques, duplicate allocations and out-of-window payments', () => {
   const result = forecast({
-    purchases: [{ ...order, paid: 240.01, total: 240.01 }, { ...order, date: '2026-08-01', paid: 100 }],
+    purchases: [{ ...order, paid: 240.01, total: 240.01 }, { ...order, date: '2026-07-31', paid: 100 }],
     supplierAllocations: [{ po_id: 'P1', amount: 100 }],
     entries: [{ source_id: 'P1', kind: 'purchase_paid', amount: -30 }, { source_id: 'P1', kind: 'purchase_payment', amount: -20 }],
     payments: [{ date, amount: 40, method: null }, { date, amount: 60, method: 'cheque' }],
@@ -71,7 +95,7 @@ test('spending rounds up after excluding cheques, duplicate allocations and out-
   });
   assert.equal(result.purchasesTotal, 130.01);
   assert.equal(result.expensesTotal, 70);
-  assert.equal(result.spendingPerDay, 6.67);
+  assert.equal(result.spendingPerDay, 2.18);
   assert.deepEqual(result.bills, []);
 });
 
@@ -119,6 +143,8 @@ test('each forecast query stays in one company, pages through allocations, and p
     for (const url of urls) {
       assert.equal(url.searchParams.get('company_id'), 'eq.shop');
       assert.equal(url.searchParams.get('order'), 'id.asc');
+      if (url.searchParams.has('date')) assert.deepEqual(url.searchParams.getAll('date'), ['gte.2026-08-01', 'lt.2026-11-01']);
+      if (url.pathname.endsWith('/jde_sales_returns')) assert.equal(url.searchParams.get('created_at'), 'gte.2026-08-01T00:00:00+05:30');
     }
     fail = true;
     await assert.rejects(getChequeForecast('shop', today, []), { message: 'missing expenses' });

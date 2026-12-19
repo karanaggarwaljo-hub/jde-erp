@@ -87,35 +87,52 @@ function reserveBills(input: PlanInput, proposed: number) {
   return { byDate, firstDue, applied: (proposed - remaining) / 100 };
 }
 
+/** Use the same register totals for the owner and for the projection. Reserve
+ * overdue amounts immediately, regardless of when the cheque was issued. */
+export function issuedPayments(cheques: ChequeRow[], today: string) {
+  const byDate = new Map<string, number>();
+  let count = 0;
+  let total = 0;
+  for (const cheque of cheques) {
+    if (cheque.direction !== 'out' || cheque.status !== 'pending' || cheque.purpose === 'security' || cheque.reversed) continue;
+    const due = dueDate(cheque);
+    const day = !isChequeDate(due) || due < today ? today : due;
+    const amount = paise(num(cheque.amount));
+    count++;
+    total += amount;
+    byDate.set(day, (byDate.get(day) ?? 0) + amount);
+  }
+  return { count, total: total / 100, byDate };
+}
+
 /** Today's balance is supplied by the owner. Allow for tomorrow's spending before
  * any takings, and use a day's estimated receipts only from the following morning.
  * A pending receipt is never cash. An overdue outgoing cheque can clear today. */
 export function projectDays(input: PlanInput) {
   const proposed = input.amounts.reduce((sum, amount) => sum + paise(amount), 0);
   const bills = reserveBills(input, proposed);
-  const outgoing = new Map<string, number>();
-  for (const cheque of input.cheques) {
-    if (cheque.direction !== 'out' || cheque.status !== 'pending' || cheque.purpose === 'security' || cheque.reversed) continue;
-    const due = dueDate(cheque);
-    const day = !isChequeDate(due) || due < input.today ? input.today : due;
-    outgoing.set(day, (outgoing.get(day) ?? 0) + paise(num(cheque.amount)));
-  }
-
+  const issued = issuedPayments(input.cheques, input.today);
   const days: PlanDay[] = [];
   let chequesOut = paise(input.unregisteredOut ?? 0);
   let billsDue = 0;
   // Allow six monthly instalments, but don't extrapolate indefinitely.
   const horizon = input.horizon ?? (input.amounts.length > 1 ? 180 : 90);
+  // A cheque dated beyond the forecast must not disappear. Keep its funds
+  // available at the cut-off without assuming additional income after it.
+  const end = addDays(input.today, horizon);
+  let later = 0;
+  for (const [date, amount] of issued.byDate) if (date > end) later += amount;
   for (let i = 0; i <= horizon; i++) {
     const date = addDays(input.today, i);
-    chequesOut += outgoing.get(date) ?? 0;
+    chequesOut += issued.byDate.get(date) ?? 0;
+    if (i === horizon) chequesOut += later;
     billsDue += bills.byDate.get(date) ?? 0;
     const sales = Math.max(0, i - 1) * paise(input.salesPerDay);
     const spending = i * paise(input.spendingPerDay);
     const balance = paise(input.startBalance) + sales - spending - chequesOut - billsDue;
     days.push({ date, sales: sales / 100, spending: spending / 100, chequesOut: chequesOut / 100, billsDue: billsDue / 100, balance: balance / 100 });
   }
-  return { days, firstDue: bills.firstDue, applied: bills.applied };
+  return { days, firstDue: bills.firstDue, applied: bills.applied, issued, reservedLater: later / 100 };
 }
 
 export function weekday(day: string): boolean {

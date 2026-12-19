@@ -1,11 +1,18 @@
 import { addDays, daysBetween } from './cheque-plan';
+import { addMonths } from './cheque-split';
 import { isChequeDate, type ChequeRow } from './cheques';
 import { shopDay } from './logbook';
 import { methodFromText } from './money-book';
 
-export const HISTORY_DAYS = 30;
+/** Three rolling calendar months through yesterday in the shop's time zone.
+ * Use exactly the same range for the queries, averages and explanation. */
+export function forecastHistory(today: string) {
+  const from = addMonths(today, -3);
+  return { from, through: addDays(today, -1), days: daysBetween(from, today) };
+}
 
 export type ChequeForecast = {
+  history: ReturnType<typeof forecastHistory>;
   unregisteredOut?: number;
   salesPerDay: number;
   spendingPerDay: number;
@@ -95,8 +102,8 @@ function openBills(rows: ForecastRows, today: string): ChequeForecast['bills'] {
 /** Work in integer paise over completed shop days. Cheque entries in rows.entries only
  *  identify money already included in a document. The register supplies actual clearance dates. */
 export function buildChequeForecast(today: string, cheques: ChequeRow[], rows: ForecastRows): ChequeForecast {
-  const from = addDays(today, -HISTORY_DAYS);
-  const recent = (day: string) => day >= from && day < today && isChequeDate(day);
+  const history = forecastHistory(today);
+  const recent = (day: string) => day >= history.from && day < today && isChequeDate(day);
   const salesByDay = new Map<string, number>();
   const invoiceDeductions = new Map<string, number>();
   const purchaseDeductions = new Map<string, number>();
@@ -149,8 +156,10 @@ export function buildChequeForecast(today: string, cheques: ChequeRow[], rows: F
   const receiptDays = days.filter(value => value > 0).length;
   const sales = Math.max(0, days.reduce((sum, value) => sum + value, 0));
   return {
-    salesPerDay: receiptDays >= 2 ? Math.floor(sales / HISTORY_DAYS) / 100 : 0,
-    spendingPerDay: Math.ceil((purchases + expenses) / HISTORY_DAYS) / 100,
+    history,
+    // Include zero-activity days so a single collection isn't repeated every day.
+    salesPerDay: Math.floor(sales / history.days) / 100,
+    spendingPerDay: Math.ceil((purchases + expenses) / history.days) / 100,
     salesTotal: sales / 100, purchasesTotal: purchases / 100, expensesTotal: expenses / 100,
     receiptDays, bills: openBills(rows, today),
   };

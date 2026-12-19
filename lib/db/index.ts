@@ -3,8 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { BACKUP_TABLES, TABLES, isWritableTable, type TableName } from './schema';
 import { partPhotoPath } from '../part-photos';
 import { shopDay } from '../logbook';
-import { buildChequeForecast, HISTORY_DAYS, unregisteredOut, type ChequeForecast, type ForecastRows, type PendingSource } from '../cheque-forecast';
-import { addDays } from '../cheque-plan';
+import { buildChequeForecast, forecastHistory, unregisteredOut, type ChequeForecast, type ForecastRows, type PendingSource } from '../cheque-forecast';
 import type { ChequeRow } from '../cheques';
 import type { StartFreshCounts } from '../start-fresh';
 import { listingFitment, type PartFitmentResult } from '../part-fitment';
@@ -2306,7 +2305,7 @@ export async function listCheques(companyId: string): Promise<import('../cheques
  *  leave the server. A failed query must stop the estimate, never become zero payments. */
 export async function getChequeForecast(companyId: string, today: string, cheques: ChequeRow[]): Promise<ChequeForecast> {
   const client = getClient();
-  const from = addDays(today, -HISTORY_DAYS);
+  const { from } = forecastHistory(today);
   const company = (table: string, columns: string) => client.from(table).select(columns).eq('company_id', companyId);
   const recent = (table: string, columns: string) => company(table, columns).gte('date', from).lt('date', today);
   const read = <K extends keyof ForecastRows>(query: () => ReturnType<typeof company>) =>

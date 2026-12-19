@@ -47,6 +47,23 @@ test('only pending outgoing payments reserve money, including overdue and undate
   assert.deepEqual(days.map(day => day.sales), [0, 0, 1000, 2000], 'no reliance on same-day receipts');
 });
 
+test('issued cheques at and beyond the cut-off are covered once for single and split plans', () => {
+  for (const amounts of [[3000], [1500, 1500]]) {
+    const horizon = amounts.length === 1 ? 90 : 180;
+    const atEnd = addDays(today, horizon);
+    const later = addDays(atEnd, 10);
+    const plan = projectDays({ ...base, amounts, startBalance: 6000, cheques: [
+      cheque({ cheque_date: atEnd, amount: 1000 }), cheque({ cheque_date: later, amount: 2000.01 }),
+    ] });
+    assert.equal(plan.issued.total, 3000.01);
+    assert.equal(plan.reservedLater, 2000.01);
+    assert.equal(plan.days[horizon - 1].chequesOut, 0);
+    assert.equal(plan.days[horizon].balance, 2999.99);
+    assert.deepEqual(suggestSchedule(plan.days, amounts, 'week').dates, []);
+    assert.equal(checkSchedule(plan.days, amounts, amounts.map(() => today), 0)?.shortBy, 0.01);
+  }
+});
+
 test('the earliest date must survive a later dip, and the entered date is checked independently', () => {
   const { days } = projectDays({
     ...base, startBalance: 1000, salesPerDay: 1000,
