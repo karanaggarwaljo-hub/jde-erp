@@ -53,7 +53,10 @@ const CSS = `
 .gst .g-void { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; }
 .gst .g-void span { transform:rotate(-28deg); font-size:84px; font-weight:800; letter-spacing:6px; color:rgba(200,0,0,.28); border:6px solid rgba(200,0,0,.28); padding:4px 24px; }
 .gst .g-void-note { text-align:center; color:#c00; font-weight:700; margin:2px 0 4px; }
-@page { size:A4; margin:10mm; }
+/* No page margin: Edge and Chrome print their own line (date, time, page title, web address) in the
+   page margin, and with none they leave it out. The owner asked for it gone (December 2026). The
+   10mm of white paper around the bill is the sheet's own padding instead (app/globals.css). */
+@page { size:A4; margin:0; }
 @media print { .gst { max-width:none; aspect-ratio:auto; min-height:272mm; } .gst .g-items thead th, .gst .g-grand { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
 `;
 
