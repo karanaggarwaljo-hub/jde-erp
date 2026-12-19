@@ -2,6 +2,19 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-19 — No date, time or page title at the top of a printed bill
+
+You asked why "12/19/26, 10:38 AM … JDE ERP — Jai Durga Enterprises" printed at the top of the bill.
+
+- That line, and the web address and page number at the bottom, are added by the browser (Edge or
+  Chrome) in the page margin. Bills, the office copy, a month's bills and quotations now print with
+  **no page margin**, so the browser leaves them out. The bill keeps a 10 mm white border of its own,
+  and still fits on one A4 sheet.
+- The light grey strip that could show under the bill when "Background graphics" is ticked is gone:
+  printed pages are white all over.
+- If the line still shows, in the print window choose **More settings → Margins: Default** (or untick
+  **Headers and footers**).
+
 ## 2026-12-17 — Parts from a bill that prints only codes get proper names
 
 You asked "what is this" about a part named `JCB-3DX-2021-22-STAB-400/03292-045-065-PR`.

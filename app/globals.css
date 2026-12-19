@@ -2067,7 +2067,8 @@ Modal
   /* This app has no dark theme today (no data-theme / prefers-color-scheme rules exist in this
      file), but a printed tax invoice must never inherit a tinted or dark background regardless —
      force plain white paper with black ink no matter what theming is added later. */
-  html, body {
+  html, body,
+  .erp-root, .erp-main, .erp-content {
     background: #FFFFFF !important;
     color: #000000 !important;
   }
@@ -2084,10 +2085,18 @@ Modal
   }
   .invoice-sheet { overflow: visible !important; }
 
+  /* The paper's white border is the sheet's own padding, and the page itself has no margin
+     (@page jde-sheet below): the browser prints its own line of date, time, page title and web
+     address in the page margin, and with no margin it leaves that line out. The owner asked for it
+     to be removed from the top of every bill (December 2026). `clone` repeats the padding on every
+     page a long bill runs onto. */
   .invoice-sheet {
+    page: jde-sheet;
     max-width: 100% !important;
     margin: 0 !important;
-    padding: 0 !important;
+    padding: 10mm !important;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
     border: none !important;
     box-shadow: none !important;
     border-radius: 0 !important;
@@ -2099,6 +2108,13 @@ Modal
   }
 
   .invoice-sheet + .invoice-sheet { margin-top: 0 !important; break-before: page; }
+}
+
+/* Bills, quotations and a month's bills print on A4 with no page margin (see .invoice-sheet in the
+   print rules above). */
+@page jde-sheet {
+  size: A4;
+  margin: 0;
 }
 
 /* ===================================================
