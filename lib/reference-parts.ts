@@ -171,9 +171,50 @@ export function searchWords(query: unknown): string[] {
  *  asked for a photo link on each part "as it will be easy for me to identify the items quickly"
  *  (December 2026). The JCB list itself has no pictures, and an image search on the exact JCB number
  *  shows the part as dealers and sellers have photographed it. Opened by the owner's click only. */
-export function photoSearchUrl(part: { part_number: string; description?: string | null }): string {
-  const words = `JCB ${part.part_number} ${String(part.description ?? '').replace(/\s+/g, ' ').trim()}`.trim();
+export function photoSearchUrl(part: { part_number: string; description?: string | null }, brand: string = DEFAULT_BRAND): string {
+  const words = `${cleanBrand(brand) || DEFAULT_BRAND} ${part.part_number} ${String(part.description ?? '').replace(/\s+/g, ' ').trim()}`.trim();
   return `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(words)}`;
+}
+
+/** The brand a price list is taken to be when nothing says otherwise: the lists uploaded so far are
+ *  JCB's dealer price list. */
+export const DEFAULT_BRAND = 'JCB';
+
+/** Makers whose name in an uploaded file's name says whose price list it is. */
+const KNOWN_BRANDS: ReadonlyArray<[RegExp, string]> = [
+  [/\bJCB\b/i, 'JCB'],
+  [/\b(CAT|CATERPILLAR)\b/i, 'CAT'],
+  [/\bHYVA\b/i, 'HYVA'],
+  [/\bKOMATSU\b/i, 'KOMATSU'],
+  [/\bVOLVO\b/i, 'VOLVO'],
+  [/\bHYUNDAI\b/i, 'HYUNDAI'],
+  [/\bTATA\b/i, 'TATA'],
+  [/\bCASE\b/i, 'CASE'],
+  [/\bSANY\b/i, 'SANY'],
+  [/\b(L\s*&\s*T|LNT)\b/i, 'L&T'],
+  [/\bESCORTS\b/i, 'ESCORTS'],
+  [/\bACE\b/i, 'ACE'],
+  [/\bBULL\b/i, 'BULL'],
+];
+
+/** A brand as the Lookup shows it: trimmed, one space between words, in capitals, at most 40
+ *  characters; '' when there is none. */
+export function cleanBrand(value: unknown): string {
+  return String(value ?? '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 40).trim();
+}
+
+/** Whose price list a file is, from its name ("CAT_Price_List_2027.xlsx" is CAT's); JCB otherwise.
+ *  The owner can change it on the Lookup screen. */
+export function brandFromFileName(fileName: unknown): string {
+  const name = String(fileName ?? '').replace(/[_.\-]+/g, ' ');
+  return KNOWN_BRANDS.find(([pattern]) => pattern.test(name))?.[1] ?? DEFAULT_BRAND;
+}
+
+/** The search words without the list's own brand: every part in a JCB list is a JCB part, and the
+ *  owner types "jcb boom seal kit" out of habit, while the descriptions rarely say JCB. */
+export function withoutBrandWords(words: readonly string[], brand: unknown): string[] {
+  const key = wordKey(cleanBrand(brand));
+  return key ? words.filter((word) => word !== key) : [...words];
 }
 
 /** Local names a part may have. */

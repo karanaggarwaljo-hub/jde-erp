@@ -1,7 +1,7 @@
 import { checkCompanyAccess } from '@/lib/auth/dal';
 import { allLocalNames, createReferenceList, dbErrorMessage, finishReferenceList, insertReferenceParts, loadingReferenceList } from '@/lib/db';
 import { recordAudit } from '@/lib/audit-log';
-import { IMPORT_CHUNK, cleanReferenceInput, partKey, toReferenceRecord, type ReferenceInput } from '@/lib/reference-parts';
+import { IMPORT_CHUNK, brandFromFileName, cleanBrand, cleanReferenceInput, partKey, toReferenceRecord, type ReferenceInput } from '@/lib/reference-parts';
 
 export const dynamic = 'force-dynamic';
 // Each step handles up to 4,000 lines, and finishing deletes the old list (~87,700 rows): room for both.
@@ -24,7 +24,10 @@ export async function POST(request: Request) {
     if (body.action === 'start') {
       const name = String(body.name ?? '').trim().slice(0, 200);
       if (!name) return Response.json({ error: 'The price list needs a name.' }, { status: 400 });
-      const listId = await createReferenceList(companyId, name, String(body.fileName ?? '').slice(0, 300), access.user.email);
+      const fileName = String(body.fileName ?? '').slice(0, 300);
+      // Whose price list it is: as sent, else read from the file's name, else JCB (lib/reference-parts.ts).
+      const brand = cleanBrand(body.brand) || brandFromFileName(fileName);
+      const listId = await createReferenceList(companyId, name, fileName, access.user.email, brand);
       return Response.json({ listId }, { status: 201 });
     }
 

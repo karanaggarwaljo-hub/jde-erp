@@ -2841,6 +2841,12 @@ a.chip { display: inline-block; text-decoration: none; }
 .lookup-card.is-stocked { border-color: var(--em-line); }
 .lookup-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .lookup-card-top .pn-chip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.lookup-card-ids { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+/* Whose part it is (JCB, CAT...): the maker's own yellow and black, so it reads at a glance. */
+.lookup-brand {
+  display: inline-flex; align-items: center; flex: none; font-size: 10.5px; font-weight: 800; letter-spacing: .05em;
+  line-height: 1; padding: 3px 6px; border-radius: 4px; background: #FCB813; color: #111; vertical-align: middle;
+}
 .lookup-card-name {
   font-weight: 600; color: var(--ink); font-size: 13.5px; line-height: 1.3; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
