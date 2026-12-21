@@ -4,8 +4,7 @@
  *
  * Made for the JCB dealer price list the owner uses in Parts Lookup (December 2026): ~87,700 lines,
  * with no part type of their own. The groups are the ones the ERP's Stock categories already use.
- * Checked against the whole list: about 92% of lines get a type; the rest name nothing that tells
- * what the part is ("BALL", "HOUSING") and are "Other".
+ * Descriptions without an identifiable component ("BALL", "HOUSING") remain "Other".
  *
  * Descriptions are often run together ("TENSIONSPRING", "BOOMRAM-3DX"), so a long keyword counts
  * anywhere in the description, and a short one (RAM, PIN, NUT...) only as a whole word or at the end
@@ -26,6 +25,32 @@ type Rule = {
 
 const NOT_THE_FLUID = ['FILLER', 'SWITCH', 'COOLER', 'HOSE', 'PIPE', 'TUBE', 'DRAIN', 'PLUG', 'CAP', 'LEVEL', 'LABEL', 'DATA', 'PRESSURE', 'PUMP', 'SEAL',
   'NIPPLE', 'SENDER', 'SENSOR', 'GAUGE', 'DIPSTICK', 'LINE', 'TANK', 'SUMP', 'CHART', 'DECAL', 'GUN', 'BRACKET', 'VALVE'];
+
+/** Identify the component before its application. A BUCKET PIN is a pin, not a bucket;
+ * HYDRAULIC FILTER is a filter, not a pump. Keep compounds for unspaced supplier descriptions.
+ * Do not use a bare system word (ENGINE, BRAKE, STEERING...) in this first pass. */
+const COMPONENT_RULES: Rule[] = [
+  { type: 'Decals & Labels', anywhere: ['DECAL', 'LABEL', 'STICKER', 'NAMEPLATE', 'CHEVRON'] },
+  { type: 'Service Kits & Tools', anywhere: ['GREASEGUN', 'GAUGEKIT', 'SPANNER', 'HANDBOOK', 'WORKSHOPMANUAL'] },
+  { type: 'Paint & Chemicals', anywhere: ['ADHESIVE', 'SEALANT', 'LOCTITE', 'THREADLOCK', 'AEROSOL', 'TOUCHUP', 'SPRAYPAINT'] },
+  { type: 'Bolts, Nuts & Hardware', anywhere: ['BOLT', 'SCREW', 'LOCKNUT', 'NYLOC', 'WHEELNUT', 'WHEELSTUD', 'CIRCLIP', 'SNAPRING', 'BLANKINGPLUG', 'DRAINPLUG'], words: ['NUT', 'NUTS'] },
+  { type: 'Hoses & Pipes', anywhere: ['GREASENIPPLE'] },
+  // A sealed bearing is still a bearing, not a seal.
+  { type: 'Bearings', anywhere: ['SEALEDBEARING'] },
+  { type: 'Seals & Gaskets', anywhere: ['SEALKIT', 'OILSEAL', 'SEALRING', 'RODSEAL', 'PISTONSEAL', 'ORING', 'GASKET', 'PACKING', 'BACKUPRING', 'WEARRING', 'DUSTSEAL', 'WIPERSEAL'], words: ['SEAL', 'SEALS'] },
+  { type: 'Pins & Bushes', anywhere: ['PIVOTPIN', 'HINGEPIN', 'KINGPIN', 'BUSH', 'DOWEL', 'SPLITPIN', 'LINCHPIN', 'COTTERPIN', 'WEARPAD', 'THRUSTWASHER'], words: ['PIN', 'PINS'] },
+  { type: 'Bolts, Nuts & Hardware', anywhere: ['WASHER', 'STUD', 'FASTENER', 'SHIM', 'SPACER', 'CLAMP', 'CABLETIE'] },
+  { type: 'Hoses & Pipes', anywhere: ['HOSE', 'PIPE', 'TUBING', 'ADAPTOR', 'ADAPTER', 'ELBOW', 'BANJO', 'TEEPIECE'], words: ['TUBE', 'FITTING', 'FITTINGS', 'UNION', 'NIPPLE'] },
+  { type: 'Electrical', anywhere: ['SWITCH', 'SENSOR', 'SENDER', 'SOLENOID', 'HARNESS', 'WIRING', 'RELAY', 'FUSE', 'ALTERNATOR', 'STARTERMOTOR', 'BATTERY', 'HEATINGELEMENT', 'GLOWPLUG', 'HEATERPLUG'], words: ['ECU', 'ECM'] },
+  { type: 'Filters', anywhere: ['FILTER', 'STRAINER', 'AIRCLEANER', 'PRECLEANER', 'FUELSEPARATOR', 'WATERSEPARATOR', 'FILTERELEMENT'] },
+  { type: 'Bearings', anywhere: ['BEARING', 'BALLRACE', 'ROLLERCAGE', 'NEEDLEROLLER'] },
+  { type: 'Brakes', anywhere: ['BRAKEPAD', 'BRAKEDISC', 'BRAKEDISK', 'BRAKEPLATE', 'BRAKESHOE', 'MASTERCYLINDER', 'WHEELCYLINDER'] },
+  { type: 'Belts & Pulleys', anywhere: ['FANBELT', 'VBELT', 'POLYVEE', 'DRIVEBELT', 'PULLEY', 'BELTTENSIONER'] },
+  { type: 'Body, Cab & Panels', anywhere: ['SEATBELT', 'BELTSEAT'] },
+  { type: 'Hydraulics', anywhere: ['HYDRAULICMOTOR', 'HYDRAULICPUMP', 'GEARPUMP', 'PISTONPUMP', 'VALVEBLOCK', 'CONTROLVALVE', 'RELIEFVALVE', 'CHECKVALVE', 'RAMASSY', 'RAMROD', 'RAMTUBE', 'PISTONROD'], words: ['RAM', 'RAMS'] },
+  { type: 'Hydraulics', words: ['CYLINDER', 'GLAND'], unless: ['CYLINDERHEAD', 'CYLINDERLINER', 'CYLINDERBLOCK'] },
+  { type: 'Mountings & Rubber', anywhere: ['MOUNTING', 'ANTIVIBRATION', 'BUMPSTOP'], words: ['MOUNT', 'MTG'], unless: ['BRACKET', 'BKT', 'BRKT', 'PLATE'] },
+];
 
 const RULES: Rule[] = [
   { type: 'Decals & Labels', anywhere: ['DECAL', 'LABEL', 'STICKER', 'NAMEPLATE', 'CHEVRON'] },
@@ -160,7 +185,7 @@ function wordsOf(value: unknown): string[] {
 export function partType(description: unknown): string {
   const whole = compactText(description);
   const words = wordsOf(description);
-  for (const rule of RULES) {
+  for (const rule of [...COMPONENT_RULES, ...RULES]) {
     if (rule.unless?.some((word) => whole.includes(word))) continue;
     if (rule.anywhere?.some((word) => whole.includes(word))) return rule.type;
     if (rule.words?.some((short) => words.some((word) => word === short || (!rule.wholeWordOnly && word.length > short.length + 2 && word.endsWith(short))))) {

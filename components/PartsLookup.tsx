@@ -13,7 +13,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, ChevronLeft, ChevronRight, ExternalLink, FileSearch, Languages, LayoutGrid, List, Search, Upload } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, ExternalLink, FileSearch, Languages, LayoutGrid, List, RefreshCw, Search, Upload } from 'lucide-react';
 import { useCompanyTable } from '@/lib/useCompanyTable';
 import { usePartPhotos } from '@/lib/usePartPhotos';
 import PartPhoto from '@/components/PartPhoto';
@@ -61,6 +61,8 @@ export default function PartsLookup() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [upload, setUpload] = useState<{ stage: string; done: number; total: number } | null>(null);
+  const [refreshingCategories, setRefreshingCategories] = useState<{ scanned: number; changed: number } | null>(null);
+  const [categoryRevision, setCategoryRevision] = useState(0);
   // The part whose local names are open for changing.
   const [naming, setNaming] = useState<ReferencePart | null>(null);
   // Each part in its own box by default, as the owner asked; the table is the List view.
@@ -78,6 +80,9 @@ export default function PartsLookup() {
   const searchBox = useRef<HTMLInputElement>(null);
   // Only the newest search may fill the table: an older one finishing late must not replace it.
   const latest = useRef(0);
+  const categoryAbort = useRef<AbortController | null>(null);
+  // Leaving the page or switching company must not keep sending category batches in the background.
+  useEffect(() => () => { categoryAbort.current?.abort(); }, [companyId]);
 
   const runSearch = useCallback(async () => {
     if (!companyId) return;
@@ -98,7 +103,7 @@ export default function PartsLookup() {
   useEffect(() => {
     const timer = setTimeout(() => { void runSearch(); }, 300);
     return () => clearTimeout(timer);
-  }, [runSearch]);
+  }, [runSearch, categoryRevision]);
 
   useEffect(() => { searchBox.current?.focus(); }, []);
 
@@ -124,6 +129,46 @@ export default function PartsLookup() {
       ...current,
       rows: current.rows.map((part) => (partKey(part.part_number) === key ? { ...part, local_names: names } : part)),
     });
+  };
+
+  const refreshCategories = async () => {
+    const list = result?.list;
+    if (!companyId || !list || refreshingCategories || upload) return;
+    setError('');
+    setNotice('');
+    let scanned = 0;
+    let changed = 0;
+    let afterId = 0;
+    const controller = new AbortController();
+    categoryAbort.current = controller;
+    setRefreshingCategories({ scanned, changed });
+    try {
+      for (;;) {
+        const batch = await readJson<{ scanned: number; changed: number; nextCursor: number | null }>(
+          await fetch('/api/reference/categories', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ companyId, listId: list.id, afterId }), signal: controller.signal,
+          }), 'Categories could not be refreshed. You can safely try again.');
+        scanned += batch.scanned;
+        changed += batch.changed;
+        setRefreshingCategories({ scanned, changed });
+        if (batch.nextCursor === null) break;
+        if (batch.nextCursor <= afterId) throw new Error('The refresh stopped making progress. You can safely try again.');
+        afterId = batch.nextCursor;
+      }
+      setNotice(`Checked ${scanned.toLocaleString('en-IN')} parts and corrected ${changed.toLocaleString('en-IN')} categories. Prices, local names and Stock are unchanged.`);
+      setPage(1);
+      setCategoryRevision((revision) => revision + 1);
+    } catch (problem) {
+      if (!controller.signal.aborted) {
+        setError(`${problem instanceof Error ? problem.message : 'Categories could not be refreshed.'} Completed corrections are saved; run Refresh categories again to finish.`);
+      }
+    } finally {
+      if (categoryAbort.current === controller) {
+        categoryAbort.current = null;
+        setRefreshingCategories(null);
+      }
+    }
   };
 
   const namesButton = (part: ReferencePart, label: string) => (
@@ -208,7 +253,10 @@ export default function PartsLookup() {
         </div>
         <div className="flex gap-2">
           <input ref={fileInput} type="file" accept=".xlsx,.xls,.csv" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadList(file); }} />
-          <button type="button" className={`btn ${list ? 'btn-secondary' : 'btn-primary'}`} disabled={!companyId || Boolean(upload)} onClick={() => fileInput.current?.click()}>
+          <button type="button" className="btn btn-secondary" disabled={!companyId || !list || Boolean(upload) || Boolean(refreshingCategories)} onClick={() => void refreshCategories()}>
+            <RefreshCw size={16} /> {refreshingCategories ? 'Refreshing categories...' : 'Refresh categories'}
+          </button>
+          <button type="button" className={`btn ${list ? 'btn-secondary' : 'btn-primary'}`} disabled={!companyId || Boolean(upload) || Boolean(refreshingCategories)} onClick={() => fileInput.current?.click()}>
             <Upload size={16} /> {list ? 'Upload a new list' : 'Upload a price list'}
           </button>
         </div>
@@ -216,6 +264,10 @@ export default function PartsLookup() {
 
       {error && <div className="alert alert-danger mb-4" role="alert">{error}</div>}
       {notice && <div className="alert alert-success mb-4" role="status">{notice}</div>}
+      {refreshingCategories && <div className="alert alert-info mb-4" role="status">
+        Checking the full price list: {refreshingCategories.scanned.toLocaleString('en-IN')} parts checked,
+        {' '}{refreshingCategories.changed.toLocaleString('en-IN')} categories corrected. Keep this page open until it finishes.
+      </div>}
       {upload && (
         <div className="card mb-4" style={{ padding: '14px 16px' }} role="status" data-testid="lookup-upload">
           <div className="flex justify-between text-sm" style={{ marginBottom: 6 }}>
@@ -262,6 +314,11 @@ export default function PartsLookup() {
             </div>
           </div>
           <div className="flex gap-2" style={{ flexWrap: 'wrap', padding: '0 16px 12px' }}>
+            <button type="button" className={`btn ${!machine && fits === 'Yes' ? 'btn-primary' : 'btn-secondary'}`}
+              aria-pressed={!machine && fits === 'Yes'}
+              onClick={() => changeFilter(() => { setMachine(''); setFits('Yes'); })}>
+              JCB 3DX parts
+            </button>
             <div className="part-picker-field" style={{ flex: '1 1 280px' }}>
               <Search size={15} aria-hidden="true" className="text-muted" />
               <input ref={searchBox} className="form-input" type="search" aria-label="Search the price list" autoComplete="off"
@@ -280,6 +337,10 @@ export default function PartsLookup() {
               {FITS_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
             </select>
           </div>
+          <p className="text-muted text-sm" style={{ padding: '0 16px 12px', margin: 0 }}>
+            Categories follow the component: a bucket pin is in Pins &amp; Bushes, a hydraulic hose in Hoses &amp; Pipes.
+            {' '}Use Refresh categories once to correct an existing list. 3DX results use the supplier&apos;s model tags; confirm exact fitment by serial number.
+          </p>
 
           {view === 'boxes' ? (
             <div className="lookup-grid">
