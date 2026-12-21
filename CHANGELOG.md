@@ -2,6 +2,19 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-21 — Parts Lookup: a JCB tag on every part
+
+You asked for the JCB tag on every part in Parts Lookup.
+
+- Every part now carries a yellow **JCB** tag, in Boxes and in List, and the price list's name has it
+  too.
+- **Searching with "jcb" in front now works**: "jcb boom seal kit" or "jcb 332/Y7055" find the same
+  parts as without it. The JCB price list's descriptions rarely say JCB, so these used to find nothing.
+- **See photos** searches under the list's brand.
+- The brand belongs to the price list. Your current list is JCB. A new list is tagged by its file name
+  (a file called "CAT price list" becomes CAT) and JCB otherwise; **Change brand** beside the list's
+  name sets it by hand.
+
 ## 2026-12-19 — Recording money received: the button says why it is waiting
 
 You could not record ₹26,365.92 received against RKCPL LTD's bill 805: Record Payment stayed grey.

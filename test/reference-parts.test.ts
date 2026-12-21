@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fits3dx, machineFor, partType, PART_TYPES } from '../lib/part-types';
 import {
-  cleanAmount, cleanLocalName, cleanReferenceInput, findColumns, listNameFromFile, partKey, photoSearchUrl, readReferenceSheet, searchKeyFor,
+  brandFromFileName, cleanAmount, cleanBrand, cleanLocalName, cleanReferenceInput, withoutBrandWords, findColumns, listNameFromFile, partKey, photoSearchUrl, readReferenceSheet, searchKeyFor,
   searchWords, toReferenceRecord, wordKey,
 } from '../lib/reference-parts';
 
@@ -139,4 +139,27 @@ test('search words keep letters of every script, and stay as before for English'
   assert.deepEqual(searchWords('332/y7055 Boom-ram'), ['332Y7055', 'BOOMRAM']);
   assert.deepEqual(searchWords('कमानी पट्टा'), ['कमानी', 'पट्टा']);
   assert.equal(wordKey('332/y7055'), partKey('332/y7055'));
+});
+
+test('every part in a list carries the list’s brand: JCB unless the file says whose it is', () => {
+  assert.equal(brandFromFileName('Oct_2026_Dealer_Price_List.xlsx'), 'JCB', 'the JCB dealer list says no brand');
+  assert.equal(brandFromFileName('CAT-price-list-2027.xlsx'), 'CAT');
+  assert.equal(brandFromFileName('Caterpillar parts.xlsx'), 'CAT');
+  assert.equal(brandFromFileName('HYVA_rates.xls'), 'HYVA');
+  assert.equal(brandFromFileName('L&T spares.xlsx'), 'L&T');
+  assert.equal(brandFromFileName('catalogue.xlsx'), 'JCB', 'a word that only contains a brand is not one');
+  assert.equal(cleanBrand('  hyva   india '), 'HYVA INDIA');
+  assert.equal(cleanBrand(''), '');
+});
+
+test('the brand word is left out of a search, so "jcb boom seal" finds JCB boom seals', () => {
+  assert.deepEqual(withoutBrandWords(searchWords('jcb boom seal kit'), 'JCB'), ['BOOM', 'SEAL', 'KIT']);
+  assert.deepEqual(withoutBrandWords(searchWords('JCB 332/Y7055'), 'jcb'), ['332Y7055']);
+  assert.deepEqual(withoutBrandWords(searchWords('jcb boom'), 'CAT'), ['JCB', 'BOOM'], 'another brand’s list keeps the word');
+  assert.deepEqual(withoutBrandWords(['BOOM'], ''), ['BOOM']);
+});
+
+test('photos are searched under the list’s brand', () => {
+  assert.equal(photoSearchUrl({ part_number: '1R-0750', description: 'FUEL FILTER' }, 'CAT'), 'https://www.google.com/search?tbm=isch&q=CAT%201R-0750%20FUEL%20FILTER');
+  assert.equal(photoSearchUrl({ part_number: '1R-0750', description: '' }, ''), 'https://www.google.com/search?tbm=isch&q=JCB%201R-0750');
 });

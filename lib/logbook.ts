@@ -50,7 +50,7 @@ const VERB_NAMES: Record<string, string> = {
   convert: 'turned into a bill', inbox_cleared: 'unused scans cleared', fitment: 'fitment',
   account: 'account', entry: 'entry', count: 'drawer counted', place: 'placed', cheque: 'cheque', entry_delete: 'entry deleted', failed: 'not recorded',
   pending: 'not yet cleared', cleared: 'cleared', bounced: 'bounced', cancelled: 'cancelled', returned: 'returned', book: 'book added', add: 'entered', edit_cheque: 'changed',
-  upload: 'price list loaded', local_name: 'local name', gst_lookup: 'GST details fetched',
+  upload: 'price list loaded', local_name: 'local name', gst_lookup: 'GST details fetched', brand: 'brand set',
 };
 
 /** "invoice.create" -> "Bill added". Unknown pairs fall back to the words themselves. */

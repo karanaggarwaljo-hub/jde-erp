@@ -21,10 +21,10 @@ import LocalNamesDialog from '@/components/LocalNamesDialog';
 import { wholeMoney } from '@/lib/money';
 import { MACHINES, PART_TYPES } from '@/lib/part-types';
 import {
-  IMPORT_CHUNK, listNameFromFile, partKey, photoSearchUrl, readReferenceSheet, type ReferencePart,
+  DEFAULT_BRAND, IMPORT_CHUNK, listNameFromFile, partKey, photoSearchUrl, readReferenceSheet, type ReferencePart,
 } from '@/lib/reference-parts';
 
-type ReferenceList = { id: string; name: string; file_name: string; row_count: number; created_at: string };
+type ReferenceList = { id: string; name: string; file_name: string; row_count: number; created_at: string; brand?: string };
 type SearchResult = { list: ReferenceList | null; rows: ReferencePart[]; total: number; page: number; pageSize: number };
 type Product = { id: string; part_number: string; name: string; current_stock: number | string; other_numbers?: string[] | null; oem_number?: string | null; image_url?: string | null };
 
@@ -178,6 +178,22 @@ export default function PartsLookup() {
   };
 
   const list = result?.list ?? null;
+  // Whose price list it is, as a tag on every part (scripts/reference-list-brand.sql). The owner
+  // (December 2026): "in the parts lookup you have to add the tag of JCB to every part".
+  const brand = list?.brand || DEFAULT_BRAND;
+  const changeBrand = async () => {
+    const typed = window.prompt('Whose price list is this? (for example JCB, CAT, HYVA)', brand);
+    if (typed === null || !typed.trim()) return;
+    setError('');
+    try {
+      const data = await readJson<{ list: ReferenceList }>(await fetch('/api/reference/list', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ companyId, brand: typed }),
+      }), 'The brand could not be saved.');
+      setResult((current) => current && { ...current, list: data.list });
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'The brand could not be saved.');
+    }
+  };
   const totalPages = result ? Math.max(1, Math.ceil(result.total / result.pageSize)) : 1;
   const filtered = Boolean(query.trim() || partType || machine || fits);
 
@@ -225,7 +241,15 @@ export default function PartsLookup() {
         <div className="table-wrap">
           <div className="tbl-toolbar" style={{ flexWrap: 'wrap', gap: 10 }}>
             <div className="tbl-toolbar-title">
-              <strong>{list ? list.name : 'Price list'}</strong>
+              <strong className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
+                {list && <span className="lookup-brand" data-testid="lookup-list-brand">{brand}</span>}
+                {list ? list.name : 'Price list'}
+                {list && (
+                  <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '1px 6px', fontWeight: 500 }} onClick={() => void changeBrand()}>
+                    Change brand
+                  </button>
+                )}
+              </strong>
               {list && <small>{list.row_count.toLocaleString('en-IN')} parts · loaded {shortDate(list.created_at)}</small>}
             </div>
             <div className="tabs" role="group" aria-label="Show results as">
@@ -266,7 +290,10 @@ export default function PartsLookup() {
                   <div key={`${part.part_number}-${part.description}`} className={`lookup-card ${stocked && qty > 0 ? 'is-stocked' : ''}`}
                     data-testid="lookup-row" data-fits={part.fits_3dx} data-type={part.part_type} data-machine={part.machine}>
                     <div className="lookup-card-top">
-                      <span className="pn-chip" title={part.part_number}>{part.part_number}</span>
+                      <span className="lookup-card-ids">
+                        <span className="lookup-brand" data-testid="lookup-brand">{brand}</span>
+                        <span className="pn-chip" title={part.part_number}>{part.part_number}</span>
+                      </span>
                       {part.fits_3dx === 'Yes' && <span className="badge badge-success">Fits 3DX</span>}
                       {part.fits_3dx === 'Check (older 3D)' && <span className="badge badge-warning" title="Tagged for the older JCB 3D: check before selling it for a 3DX">Older 3D</span>}
                     </div>
@@ -280,7 +307,7 @@ export default function PartsLookup() {
                     {nameChips(part)}
                     <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
                       {/* Pictures of the part, to know it on sight: an image search on its JCB number. */}
-                      <a className="lookup-photo-link" href={photoSearchUrl(part)} target="_blank" rel="noopener noreferrer"
+                      <a className="lookup-photo-link" href={photoSearchUrl(part, brand)} target="_blank" rel="noopener noreferrer"
                         aria-label={`See photos of ${part.part_number}`}>
                         <Camera size={13} aria-hidden="true" /> See photos <ExternalLink size={11} aria-hidden="true" />
                       </a>
@@ -318,7 +345,7 @@ export default function PartsLookup() {
                   const qty = stocked ? Number(stocked.current_stock) || 0 : 0;
                   return (
                     <tr key={`${part.part_number}-${part.description}`} data-testid="lookup-row" data-fits={part.fits_3dx} data-type={part.part_type} data-machine={part.machine}>
-                      <td><span className="pn-chip">{part.part_number}</span></td>
+                      <td style={{ whiteSpace: 'nowrap' }}><span className="lookup-brand" data-testid="lookup-brand">{brand}</span> <span className="pn-chip">{part.part_number}</span></td>
                       <td style={{ minWidth: 220 }}>
                         <div>{part.description}</div>
                         {nameChips(part)}
@@ -342,7 +369,7 @@ export default function PartsLookup() {
                           : <span className="text-muted">Not stocked</span>}
                       </td>
                       <td>
-                        <a className="lookup-photo-link" href={photoSearchUrl(part)} target="_blank" rel="noopener noreferrer" aria-label={`See photos of ${part.part_number}`}>
+                        <a className="lookup-photo-link" href={photoSearchUrl(part, brand)} target="_blank" rel="noopener noreferrer" aria-label={`See photos of ${part.part_number}`}>
                           <Camera size={13} aria-hidden="true" /> Photos
                         </a>
                       </td>

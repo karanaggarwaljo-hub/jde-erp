@@ -2411,7 +2411,7 @@ export async function getMoneyEntry(companyId: string, id: string): Promise<impo
 // ─── Parts Lookup: a supplier's price list kept as a reference, never stock ──────────────────────
 // (scripts/reference-price-lists.sql, lib/reference-parts.ts)
 
-export type ReferenceList = { id: string; name: string; file_name: string; row_count: number; created_at: string };
+export type ReferenceList = { id: string; name: string; file_name: string; row_count: number; created_at: string; brand: string };
 
 const REFERENCE_COLUMNS = 'part_number, description, dealer_price, retail_price, mrp, hsn_code, gst_percent, cat1, cat2, part_type, machine, fits_3dx';
 
@@ -2419,7 +2419,7 @@ const REFERENCE_COLUMNS = 'part_number, description, dealer_price, retail_price,
 export async function activeReferenceList(companyId: string): Promise<ReferenceList | null> {
   const { data, error } = await getClient()
     .from('jde_reference_lists')
-    .select('id, name, file_name, row_count, created_at')
+    .select('id, name, file_name, row_count, created_at, brand')
     .eq('company_id', companyId)
     .eq('status', 'active')
     .order('created_at', { ascending: false })
@@ -2544,14 +2544,24 @@ export async function refreshReferenceSearchKeys(companyId: string, partKey: str
 }
 
 /** Starts loading a new price list. It is not used until finishReferenceList swaps it in. */
-export async function createReferenceList(companyId: string, name: string, fileName: string, uploadedBy: string): Promise<string> {
+export async function createReferenceList(companyId: string, name: string, fileName: string, uploadedBy: string, brand = 'JCB'): Promise<string> {
   const { data, error } = await getClient()
     .from('jde_reference_lists')
-    .insert({ company_id: companyId, name, file_name: fileName, uploaded_by: uploadedBy, status: 'loading' })
+    .insert({ company_id: companyId, name, file_name: fileName, uploaded_by: uploadedBy, status: 'loading', brand })
     .select('id')
     .single();
   if (error) throw error;
   return String((data as { id: string }).id);
+}
+
+/** Sets whose price list the company's list in use is (scripts/reference-list-brand.sql). Returns
+ *  the list as it now is, or null when the company has no list in use. */
+export async function setReferenceListBrand(companyId: string, brand: string): Promise<ReferenceList | null> {
+  const list = await activeReferenceList(companyId);
+  if (!list) return null;
+  const { error } = await getClient().from('jde_reference_lists').update({ brand }).eq('company_id', companyId).eq('id', list.id);
+  if (error) throw error;
+  return { ...list, brand };
 }
 
 /** A list that is still loading, when it belongs to this company. */
