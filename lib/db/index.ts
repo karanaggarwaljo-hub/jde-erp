@@ -12,6 +12,7 @@ import { publicPhotos } from '../blog';
 import { formatLabel } from '../blog-formats';
 import type { SiteHit, VisitRow } from '../site-visits';
 import { searchKeyFor, type ReferencePart, type ReferenceRecord } from '../reference-parts';
+import { partType } from '../part-types';
 
 export type { TableName };
 
@@ -2457,6 +2458,36 @@ export async function referencePartsByKey(listId: string, key: string): Promise<
   const { data, error } = await getClient().from('jde_reference_parts').select(REFERENCE_COLUMNS).eq('list_id', listId).eq('part_key', key).limit(5);
   if (error) throw error;
   return (data ?? []) as unknown as ReferencePart[];
+}
+
+/** Reclassify an existing list without reimporting it. A stable id cursor visits every row,
+ * including rows outside the current search/page. Only derived part_type is changed; prices,
+ * machine tags, local names and stock are untouched. Retrying a batch is safe. */
+export async function refreshReferenceCategories(companyId: string, listId: string, afterId: number = 0): Promise<{
+  scanned: number; changed: number; nextCursor: number | null;
+}> {
+  if (!Number.isSafeInteger(afterId) || afterId < 0) throw new Error('Invalid category refresh cursor.');
+  const batchSize = 500;
+  const client = getClient();
+  const { data, error } = await client.from('jde_reference_parts')
+    .select('id, description, part_type').eq('company_id', companyId).eq('list_id', listId)
+    .gt('id', afterId).order('id').limit(batchSize);
+  if (error) throw error;
+  const rows = (data ?? []) as { id: number; description: string; part_type: string }[];
+  const updates = new Map<string, number[]>();
+  for (const row of rows) {
+    if (!Number.isSafeInteger(row.id) || row.id <= afterId) throw new Error('Invalid reference part id.');
+    const category = partType(row.description);
+    if (category !== row.part_type) updates.set(category, [...(updates.get(category) ?? []), row.id]);
+  }
+  let changed = 0;
+  for (const [category, ids] of updates) {
+    const { error: updateError } = await client.from('jde_reference_parts').update({ part_type: category })
+      .eq('company_id', companyId).eq('list_id', listId).in('id', ids);
+    if (updateError) throw updateError;
+    changed += ids.length;
+  }
+  return { scanned: rows.length, changed, nextCursor: rows.length === batchSize ? rows[rows.length - 1].id : null };
 }
 
 // ─── Parts Lookup: the shop's own (local) names for a part (scripts/part-local-names.sql) ─────────

@@ -22,6 +22,54 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 
 const loadDb = () => import('../lib/db');
 
+test('category refresh corrects stored rows, scoped to company and list, without changing prices or stock', async () => {
+  const db = await loadDb();
+  sent.length = 0;
+  answer = (request) => request.method === 'GET' ? { body: [
+    { id: 10, description: 'BUCKET PIN 3DX', part_type: 'Buckets & Attachments' },
+    { id: 11, description: 'HYDRAULIC HOSE', part_type: 'Hydraulics' },
+    { id: 12, description: 'DIPPER BUSH', part_type: 'Pins & Bushes' },
+    { id: 13, description: 'BOOM PIN', part_type: 'Structure (boom, arm, chassis)' },
+  ] } : { body: [] };
+  assert.deepEqual(await db.refreshReferenceCategories('c1', 'list-1', 9), { scanned: 4, changed: 3, nextCursor: null });
+  const [read, ...writes] = sent;
+  assert.equal(read.url.searchParams.get('id'), 'gt.9');
+  assert.equal(read.url.searchParams.get('order'), 'id.asc');
+  assert.equal(read.url.searchParams.get('limit'), '500');
+  assert.equal(writes.length, 2, 'updates are grouped by their correct category');
+  for (const request of sent) {
+    assert.equal(request.url.pathname, '/rest/v1/jde_reference_parts');
+    assert.equal(request.url.searchParams.get('company_id'), 'eq.c1');
+    assert.equal(request.url.searchParams.get('list_id'), 'eq.list-1');
+  }
+  assert.equal(writes[0].method, 'PATCH');
+  assert.equal(writes[0].url.searchParams.get('id'), 'in.(10,13)');
+  assert.deepEqual(writes[0].body, { part_type: 'Pins & Bushes' });
+  assert.deepEqual(writes[1].body, { part_type: 'Hoses & Pipes' });
+});
+
+test('category refresh visits a full list by stable ids and skips corrected rows on retry', async () => {
+  const db = await loadDb();
+  sent.length = 0;
+  answer = () => ({ body: Array.from({ length: 500 }, (_, i) => ({ id: i + 1001, description: 'BUCKET PIN', part_type: 'Pins & Bushes' })) });
+  assert.deepEqual(await db.refreshReferenceCategories('c1', 'list-1', 1000), { scanned: 500, changed: 0, nextCursor: 1500 });
+  assert.equal(sent.length, 1, 'no writes for correct categories');
+  answer = () => ({ body: [] });
+  assert.deepEqual(await db.refreshReferenceCategories('c1', 'list-1', 1500), { scanned: 0, changed: 0, nextCursor: null });
+  for (const cursor of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(db.refreshReferenceCategories('c1', 'list-1', cursor), /Invalid category refresh cursor/);
+  }
+});
+
+test('a failed category batch throws rather than returning a cursor past uncorrected rows', async () => {
+  const db = await loadDb();
+  sent.length = 0;
+  answer = (request) => request.method === 'GET'
+    ? { body: [{ id: 1, description: 'BUCKET PIN', part_type: 'Buckets & Attachments' }] }
+    : { status: 500, body: { message: 'Database unavailable' } };
+  await assert.rejects(db.refreshReferenceCategories('c1', 'list-1'), { message: 'Database unavailable' });
+});
+
 test('a search asks for every word, the filters and one page, newest list only', async () => {
   const db = await loadDb();
   sent.length = 0;
