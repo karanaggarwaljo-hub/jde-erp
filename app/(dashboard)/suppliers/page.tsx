@@ -295,7 +295,7 @@ export default function SuppliersPage() {
                   return (
                     <tr key={supplier.id}>
                       <td>
-                        <button type="button" className="supplier-name-link" title={`See all bills from ${supplier.name}`}
+                        <button type="button" className="party-name-link" title={`See all bills from ${supplier.name}`}
                           aria-label={`See all bills from ${supplier.name}`} onClick={() => setBillsSupplier(supplier)}>{supplier.name}</button>
                       </td>
                       <td>
