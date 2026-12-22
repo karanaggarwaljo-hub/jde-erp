@@ -10,6 +10,7 @@ import PaymentReminderModal from '@/components/PaymentReminderModal';
 import SegmentOfferModal from '@/components/SegmentOfferModal';
 import AddCustomerModal from '@/components/AddCustomerModal';
 import ReceivePaymentModal from '@/components/ReceivePaymentModal';
+import CustomerBillsDialog from '@/components/customers/CustomerBillsDialog';
 import { invoiceBalanceDue, isInvoiceOpen } from '@/lib/invoice-balance';
 import { creditState, reminderText, whatsappLink } from '@/lib/credit';
 import {
@@ -43,8 +44,8 @@ type Customer = {
   credit_limit?: number | string | null;
 };
 
-type Invoice = { id: string; customer: string; date: string; total: number; paid: number; status: string; discount_amount: number; settlement_write_off: number };
-type InvoiceItem = { id: string; invoice_id: string; line_total: number };
+type Invoice = { id: string; customer: string; date: string; total: number; paid: number; status: string; discount_amount: number; settlement_write_off: number; items?: number; gst_amount?: number | null };
+type InvoiceItem = { id: string; invoice_id: string; line_total: number; part_number?: string | null; name?: string | null; qty?: number | null; unit_price?: number | null };
 type StockConsumption = { invoice_item_id: string; qty: number; unit_cost: number };
 
 type LedgerFilter = 'all' | 'balance' | 'settled';
@@ -94,6 +95,8 @@ export default function CustomersPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [payingCustomerId, setPayingCustomerId] = useState<string | null>(null);
+  // The customer whose bills are open in a window (clicking a customer's name).
+  const [billsCustomerId, setBillsCustomerId] = useState<string | null>(null);
   const [reminderCustomer, setReminderCustomer] = useState<Customer | null>(null);
   const [offerCustomerId, setOfferCustomerId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState('');
@@ -262,7 +265,7 @@ export default function CustomersPage() {
             <tbody>
               {collectionQueue.slice(0, 8).map(({ customer, oldestInvoice, unpaidInvoiceCount: openCount, daysOutstanding }) => (
                 <tr key={customer.id}>
-                  <td><div className="font-semibold">{customer.name}</div><div className="text-muted text-sm">{customer.phone || customer.email || 'No contact details'}</div></td>
+                  <td><button type="button" className="party-name-link" title={`See all bills for ${customer.name}`} onClick={() => setBillsCustomerId(customer.id)}>{customer.name}</button><div className="text-muted text-sm">{customer.phone || customer.email || 'No contact details'}</div></td>
                   <td>{oldestInvoice ? <><span className="text-brand font-semibold">{oldestInvoice.id}</span><div className="text-muted text-sm">{openCount} open invoice{openCount === 1 ? '' : 's'} · {oldestInvoice.date}</div></> : <span className="text-muted">No linked open invoice</span>}</td>
                   <td>{oldestInvoice ? <span className={daysOutstanding > 30 ? 'badge badge-danger' : daysOutstanding > 0 ? 'badge badge-warning' : 'badge badge-info'}>{daysOutstanding === 0 ? 'Due today' : `${daysOutstanding} days`}</span> : <span className="text-muted">—</span>}</td>
                   <td className="text-right"><strong className="text-danger">₹{money(Number(customer.balance))}</strong>{creditState(customer.balance, customer.credit_limit).over && <div><span className="badge badge-danger">Over limit</span></div>}</td>
@@ -358,7 +361,8 @@ export default function CustomersPage() {
                       <Fragment key={customer.id}>
                       <tr>
                         <td>
-                          <div className="font-semibold">{customer.name}</div>
+                          <button type="button" className="party-name-link" title={`See all bills for ${customer.name}`}
+                            aria-label={`See all bills for ${customer.name}`} onClick={() => setBillsCustomerId(customer.id)}>{customer.name}</button>
                           <div className="text-muted text-sm flex items-center gap-2" style={{ maxWidth: '260px', marginTop: '2px' }}>
                             <MapPin size={12} />
                             <span className="truncate">{customer.address || 'No address on file'}</span>
@@ -512,6 +516,20 @@ export default function CustomersPage() {
           onCreated={(customer) => { setShowModal(false); setFeedback(`${customer.name} added to the customer directory.`); }}
         />
       )}
+
+      {billsCustomerId && (() => {
+        const customer = customers.find((c) => c.id === billsCustomerId);
+        if (!customer) return null;
+        return (
+          <CustomerBillsDialog
+            customer={customer}
+            invoices={invoices}
+            items={invoiceItems}
+            onClose={() => setBillsCustomerId(null)}
+            onReceive={() => { setBillsCustomerId(null); setPayingCustomerId(customer.id); }}
+          />
+        );
+      })()}
 
       {payingCustomerId && (
         <ReceivePaymentModal

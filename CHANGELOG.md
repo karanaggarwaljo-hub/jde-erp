@@ -2,6 +2,20 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-22 — Customers: click a customer to see all their bills
+
+You asked for the same bills window on the Customers page.
+
+- On **Customers**, each customer's name is now a link, in the customer list and in the follow-up
+  list at the top. Clicking it opens a window with **every bill for that customer**, newest first:
+  the date, bill number, amount, what was received, what is still to receive, and whether it is Paid,
+  Part paid, Unpaid, Settled (with the amount let go), Draft or Cancelled.
+- At the top: how many bills, the total sold, the total received and what is **still to receive**.
+  Drafts and cancelled bills are listed but not added in.
+- **Click a bill to see its parts** and the GST on it. **View** opens the bill to see or print it.
+- **Money received** opens the payment window for that customer straight from here.
+- The Suppliers window and this one are now the same window, so they look and work alike.
+
 ## 2026-12-22 — Suppliers: click a supplier to see all their bills
 
 You asked for a window with all the bills of a supplier when you click on them.

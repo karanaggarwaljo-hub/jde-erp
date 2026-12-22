@@ -1,10 +1,10 @@
 /**
- * One supplier's bills (lib/supplier-bills.ts), December 2026: the owner asked for a window, opened by
- * clicking a supplier, that lists every bill of that supplier.
+ * One supplier's or customer's bills (lib/party-bills.ts), December 2026: the owner asked for a window,
+ * opened by clicking a supplier, that lists every bill of that supplier, then the same for customers.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { billTotals, supplierBills, type SupplierPurchase } from '../lib/supplier-bills';
+import { billTotals, customerBills, supplierBills, type CustomerInvoice, type SupplierPurchase } from '../lib/party-bills';
 
 const purchases: SupplierPurchase[] = [
   { id: 'PO-1009', supplier: 'KRISHNA HYDRAULICS', date: '2026-11-02', total: 12000, paid: 12000, status: 'received', supplier_invoice_no: ' KH/221 ' },
@@ -52,4 +52,43 @@ test('the totals add up the bills', () => {
 test('a supplier with no purchases has no bills', () => {
   assert.deepEqual(supplierBills(purchases, 'NEW SUPPLIER'), []);
   assert.deepEqual(billTotals([]), { count: 0, total: 0, paid: 0, due: 0, unpaid: 0 });
+});
+
+const invoices: CustomerInvoice[] = [
+  { id: 'INV-1001', customer: 'Garg Construction', date: '2026-12-01', total: 2832, paid: 2832, status: 'paid' },
+  { id: 'INV-1002', customer: 'Garg Construction', date: '2026-12-05', total: '1180', paid: '500', status: 'partial', gst_amount: '180' },
+  { id: 'INV-1003', customer: 'Garg Construction', date: '2026-12-05', total: 4720, paid: 0, status: 'unpaid' },
+  { id: 'INV-1004', customer: 'Garg Construction', date: '2026-12-08', total: 1000, paid: 950, status: 'paid', settlement_write_off: 50 },
+  { id: 'INV-1005', customer: 'Garg Construction', date: '2026-12-20', total: 9000, paid: 0, status: 'draft' },
+  { id: 'INV-1006', customer: 'Garg Construction', date: '2026-12-21', total: 3000, paid: 0, status: 'cancelled' },
+  { id: 'INV-1007', customer: 'Sharma Earth Movers', date: '2026-12-21', total: 5000, paid: 0, status: 'unpaid' },
+];
+
+test('a customer’s bills: only theirs, newest first, each with its state', () => {
+  const bills = customerBills(invoices, 'Garg Construction');
+  assert.deepEqual(bills.map((bill) => [bill.id, bill.state]), [
+    ['INV-1006', 'cancelled'], ['INV-1005', 'draft'], ['INV-1004', 'settled'],
+    ['INV-1003', 'unpaid'], ['INV-1002', 'part'], ['INV-1001', 'paid'],
+  ]);
+});
+
+test('a draft or cancelled bill owes nothing and is left out of the totals', () => {
+  const bills = customerBills(invoices, 'Garg Construction');
+  const draft = bills.find((bill) => bill.id === 'INV-1005');
+  assert.equal(draft?.due, 0);
+  assert.equal(draft?.counted, false);
+  assert.deepEqual(billTotals(bills), { count: 4, total: 9732, paid: 4282, due: 5400, unpaid: 2 });
+});
+
+test('an amount let go at settlement is not owed', () => {
+  const bill = customerBills(invoices, 'Garg Construction').find((b) => b.id === 'INV-1004');
+  assert.equal(bill?.due, 0);
+  assert.equal(bill?.writtenOff, 50);
+});
+
+test('a customer’s bill carries its GST and no separate bill number', () => {
+  const bill = customerBills(invoices, 'Garg Construction').find((b) => b.id === 'INV-1002');
+  assert.equal(bill?.gst, 180);
+  assert.equal(bill?.due, 680);
+  assert.equal(bill?.billNo, '');
 });
