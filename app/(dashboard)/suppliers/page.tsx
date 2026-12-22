@@ -10,9 +10,10 @@ import { useEntryIntent } from '@/lib/use-entry-intent';
 import { keepEnterInsideForm, SAVE_SHORTCUT_HINT } from '@/lib/form-keys';
 import PaymentReminderModal from '@/components/PaymentReminderModal';
 import PaySupplierDialog, { type SupplierPaid } from '@/components/money/PaySupplierDialog';
+import SupplierBillsDialog from '@/components/suppliers/SupplierBillsDialog';
 
 type Supplier = { id: string; company_id: string; name: string; category: string; phone: string; email: string; gstin: string; terms: number; balance: number };
-type PurchaseOrder = { id: string; supplier: string; date: string; total: number; paid: number; status: string };
+type PurchaseOrder = { id: string; supplier: string; date: string; total: number; paid: number; status: string; items?: number; supplier_invoice_no?: string | null; supplier_invoice_date?: string | null; gst_amount?: number | null };
 
 type LedgerFilter = 'all' | 'balance' | 'settled';
 
@@ -54,6 +55,8 @@ export default function SuppliersPage() {
   const [savingSupplier, setSavingSupplier] = useState(false);
   const [supplierError, setSupplierError] = useState('');
   const [reminderSupplier, setReminderSupplier] = useState<Supplier | null>(null);
+  // The supplier whose bills are open in a window (clicking a supplier's name).
+  const [billsSupplier, setBillsSupplier] = useState<Supplier | null>(null);
   const [feedback, setFeedback] = useState('');
   const [paymentWarning, setPaymentWarning] = useState('');
   const [form, setForm] = useState(emptySupplierForm);
@@ -292,7 +295,8 @@ export default function SuppliersPage() {
                   return (
                     <tr key={supplier.id}>
                       <td>
-                        <div className="font-semibold">{supplier.name}</div>
+                        <button type="button" className="supplier-name-link" title={`See all bills from ${supplier.name}`}
+                          aria-label={`See all bills from ${supplier.name}`} onClick={() => setBillsSupplier(supplier)}>{supplier.name}</button>
                       </td>
                       <td>
                         <div className="directory-details">
@@ -380,6 +384,16 @@ export default function SuppliersPage() {
         supplierId={paying || undefined}
         onClose={() => setPaying(null)}
         onPaid={(paid) => { void paymentDone(paid); }}
+      />
+    )}
+
+    {billsSupplier && activeCompany && (
+      <SupplierBillsDialog
+        companyId={activeCompany.id}
+        supplier={suppliers.find((s) => s.id === billsSupplier.id) ?? billsSupplier}
+        purchases={purchaseOrders}
+        onClose={() => setBillsSupplier(null)}
+        onPay={() => { const id = billsSupplier.id; setBillsSupplier(null); setPaying(id); }}
       />
     )}
 

@@ -2,6 +2,20 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-22 — Suppliers: click a supplier to see all their bills
+
+You asked for a window with all the bills of a supplier when you click on them.
+
+- On **Suppliers**, each supplier's name is now a link. Clicking it opens a window with **every bill
+  from that supplier**, newest first: the date, the purchase number, **their bill number** (and its
+  date), the amount, what is paid, what is still to pay, and whether it is Paid, Part paid, Unpaid or
+  Not received yet.
+- At the top: how many bills, the total bought, the total paid and what is **still to pay**.
+- **Click a bill to see its parts**: part number, name, quantity, rate and amount, and the GST on it.
+- **Open** shows the scanned or attached bill, where one was kept.
+- **Pay** opens the payment window for that supplier straight from here.
+- On a phone each bill is a card, so the amounts are not cut off.
+
 ## 2026-12-21 — Parts Lookup: a JCB tag on every part
 
 You asked for the JCB tag on every part in Parts Lookup.

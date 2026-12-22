@@ -2879,3 +2879,40 @@ a.chip { display: inline-block; text-decoration: none; }
   border: 1px solid var(--line-2); cursor: pointer;
 }
 .lookup-names-btn:hover { border-color: var(--line-3); color: var(--ink); }
+
+/* Suppliers → one supplier's bills (components/suppliers/SupplierBillsDialog.tsx). */
+.supplier-name-link {
+  background: none; border: 0; padding: 0; font: inherit; font-weight: 600; text-align: left;
+  color: var(--ink, var(--text-primary)); cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--line-2, var(--border-default)); text-underline-offset: 3px;
+}
+.supplier-name-link:hover, .supplier-name-link:focus-visible { color: var(--ind, var(--color-primary)); text-decoration-color: currentColor; }
+.supplier-bills-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.supplier-bills-summary > div {
+  border: 1px solid var(--line, var(--border-subtle)); border-radius: var(--radius-lg, 10px);
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; background: var(--panel-2, transparent);
+}
+.supplier-bills-summary span { font-size: 11px; color: var(--ink-3, var(--text-muted)); text-transform: uppercase; letter-spacing: 0.04em; }
+.supplier-bills-summary strong { font-size: 17px; font-variant-numeric: tabular-nums; }
+.supplier-bills-summary small { font-size: 11px; color: var(--ink-3, var(--text-muted)); }
+.supplier-bill-row:hover td { background: var(--panel-2, rgba(0,0,0,0.02)); }
+.supplier-bill-lines > td { background: var(--panel-2, rgba(0,0,0,0.02)); }
+.supplier-bill-items { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.supplier-bill-items th { text-align: left; font-weight: 600; color: var(--ink-3, var(--text-muted)); padding: 4px 8px; border-bottom: 1px solid var(--line, var(--border-subtle)); }
+.supplier-bill-items td { padding: 4px 8px; border-bottom: 1px solid var(--line, var(--border-subtle)); }
+.supplier-bill-items .text-right { text-align: right; }
+.supplier-bill-cards { display: none; }
+.supplier-bill-card {
+  border: 1px solid var(--line, var(--border-subtle)); border-radius: var(--radius-lg, 10px);
+  padding: 12px; display: flex; flex-direction: column; gap: 8px;
+}
+.supplier-bill-card-money { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.supplier-bill-card-money > div { display: flex; flex-direction: column; }
+.supplier-bill-card-money span { font-size: 11px; color: var(--ink-3, var(--text-muted)); }
+.supplier-bill-card-money strong { font-variant-numeric: tabular-nums; }
+.supplier-bill-card-lines { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line, var(--border-subtle)); padding-top: 8px; }
+@media (max-width: 640px) {
+  .supplier-bills-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .supplier-bills-table { display: none; }
+  .supplier-bill-cards { display: flex; flex-direction: column; gap: 10px; }
+}
