@@ -66,8 +66,8 @@ test('unreadable qty or cost counts as nothing rather than NaN', () => {
     [{ invoice_item_id: 'II-1', qty: 'n/a' as unknown as number, unit_cost: 500 }]
   );
   assert.equal(cost.cost, 0);
-  // The line does have a draw, so the cost is known — it is genuinely zero, not missing.
-  assert.equal(cost.cost_known, true);
+  assert.equal(cost.cost_known, false);
+  assert.equal(cost.lines_without_cost, 1);
 });
 
 test('profit is measured against money received, not the invoice total', () => {

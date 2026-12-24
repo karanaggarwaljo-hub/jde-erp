@@ -69,7 +69,7 @@ export default function SupplierReturnModal(props: SupplierReturnModalProps) {
               const availableQty = Number(returnableQtyByPoItemId?.[item.id] ?? 0);
               const invalid = selected > availableQty || selected < 0 || !Number.isFinite(selected);
               return <tr key={item.id} style={invalid ? { background: 'var(--color-danger-bg)' } : undefined}>
-                <td style={{ fontWeight: 600 }}>{item.name}</td><td className="text-muted">{item.part_number || '—'}</td><td className="text-right">{Number(item.qty)}</td><td className="text-right">{returnableQtyByPoItemId === null ? '—' : availableQty}</td><td className="text-right">₹{Number(item.unit_cost).toLocaleString()}</td>
+                <td style={{ fontWeight: 600 }}>{item.name}</td><td className="text-muted">{item.part_number || '—'}</td><td className="text-right">{Number(item.qty)}</td><td className="text-right">{returnableQtyByPoItemId === null ? '—' : availableQty}</td><td className="text-right">₹{Number(item.supplier_unit_cost ?? item.unit_cost).toLocaleString()}</td>
                 <td><input type="number" min="0" max={availableQty} step="0.01" className="form-input text-right" aria-label={`Return quantity for ${item.name}`} value={returnQuantities[item.id] ?? 0} disabled={savingReturn || returnableQtyByPoItemId === null} onChange={(event) => updateReturnQuantity(item.id, event.target.value)} /></td>
               </tr>;
             })}

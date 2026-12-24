@@ -1,16 +1,17 @@
+import { purchaseDue } from '@/lib/purchase-balance';
 import { getRow, listRows } from '@/lib/db';
 import { resolveRequestCompanyId } from '@/lib/company-context';
 import { invoiceBalanceDue } from '@/lib/invoice-balance';
 import { AGE_BUCKETS, agingRows } from '@/lib/aging';
 import { filterToPeriod, formatPeriod, isAllTime, type Period } from '@/lib/report-period';
 import { stockValueLookup, totalStockValue, type StockLayerLike } from '@/lib/stock-value';
-import { costOfSales, grossProfit, gstPosition, outputTaxSplit, type PeriodConsumption, type PeriodInvoiceItem } from '@/lib/period-accounts';
+import { periodWriteoffs, costOfSales, grossProfit, gstPosition, outputTaxSplit, type PeriodConsumption, type PeriodInvoiceItem } from '@/lib/period-accounts';
 import { isCountedSale } from '@/lib/sales-types';
 
 type Invoice = { id: string; customer: string; date: string; total: number; paid: number; status: string; settlement_write_off: number; gst_amount: number | null; };
 type PurchaseOrder = { total: number; supplier: string; date: string; paid: number; status: string; gst_amount: number | null };
 type Expense = { amount: number; date: string };
-type Product = { id: string; category: string; current_stock: number; cost_price: number; sale_price: number };
+type Product = { min_stock: number; id: string; category: string; current_stock: number; cost_price: number; sale_price: number };
 type Customer = { balance: number; name?: string; gstin?: string | null };
 type Supplier = { balance: number };
 
@@ -23,7 +24,9 @@ async function buildExport(type: string, period: Period): Promise<{ filename: st
   // Scoped to the same period the Reports screen is showing, so a downloaded file and the screen
   // it was downloaded from can never report different totals for the same question.
   // Sales that happened: parked drafts and cancelled bills are not sales (lib/sales-types.ts).
-  const invoices = filterToPeriod(((await listRows('invoices', companyId)) as unknown as Invoice[]).filter(isCountedSale), (row) => row.date, period);
+  const sales = ((await listRows('invoices', companyId)) as unknown as Invoice[]).filter(isCountedSale);
+  const writeoffs = periodWriteoffs(sales, period);
+  const invoices = filterToPeriod(sales, (row) => row.date, period);
   const purchaseOrders = filterToPeriod((await listRows('purchase_orders', companyId)) as unknown as PurchaseOrder[], (row) => row.date, period);
   const expenses = filterToPeriod((await listRows('expenses', companyId)) as unknown as Expense[], (row) => row.date, period);
   const products = (await listRows('products', companyId)) as unknown as Product[];
@@ -45,7 +48,7 @@ async function buildExport(type: string, period: Period): Promise<{ filename: st
     const inventoryValue = totalStockValue(products, stockLayers);
     const totalReceivables = customers.reduce((t, c) => t + Number(c.balance || 0), 0);
     const totalPayables = suppliers.reduce((t, s) => t + Number(s.balance || 0), 0);
-    const lowStockCount = products.filter((p) => Number(p.current_stock) <= 0).length;
+    const lowStockCount = products.filter((p) => Number(p.min_stock) > 0 && Number(p.current_stock) <= Number(p.min_stock)).length;
     return {
       filename: 'jde-dashboard-summary.csv',
       rows: [
@@ -72,12 +75,14 @@ async function buildExport(type: string, period: Period): Promise<{ filename: st
     // The one shared valuation, so this CSV cannot disagree with the screen it came from.
     const stockLayers = (await listRows('stock_layers', companyId)) as unknown as StockLayerLike[];
     const stockValueFor = stockValueLookup(stockLayers);
+    const incomplete = new Set<string>();
     const byCategory = new Map<string, { count: number; qty: number; cost: number; retail: number }>();
     for (const p of products) {
       const entry = byCategory.get(p.category) ?? { count: 0, qty: 0, cost: 0, retail: 0 };
       entry.count += 1;
       entry.qty += Number(p.current_stock || 0);
       entry.cost += stockValueFor(p);
+      if (Number(p.current_stock) > 0 && (stockValueFor(p) <= 0 || Number(p.sale_price) <= 0)) incomplete.add(p.category);
       entry.retail += Number(p.current_stock || 0) * Number(p.sale_price || 0);
       byCategory.set(p.category, entry);
     }
@@ -85,7 +90,7 @@ async function buildExport(type: string, period: Period): Promise<{ filename: st
       filename: 'jde-stock-valuation.csv',
       rows: [
         ['Category', 'Product Count', 'Stock Quantity', 'Cost Value', 'Retail Value', 'Expected Margin'],
-        ...Array.from(byCategory.entries()).map(([category, e]) => [category, e.count, e.qty, e.cost, e.retail, e.retail - e.cost]),
+        ...Array.from(byCategory.entries()).map(([category, e]) => [category, e.count, e.qty, e.cost, e.retail, incomplete.has(category) ? 'Incomplete' : e.retail - e.cost]),
       ],
     };
   }
@@ -93,7 +98,7 @@ async function buildExport(type: string, period: Period): Promise<{ filename: st
   if (type === 'gst') {
     // Only what the documents record. This used to divide the totals by 1.18 and export the
     // difference as tax collected, whatever the invoices actually charged.
-    const gst = gstPosition(invoices, purchaseOrders);
+    const gst = gstPosition(invoices, purchaseOrders.filter(p => p.status === 'received'));
     const company = (await getRow('companies', companyId ?? '')) as { gstin?: string | null; state_code?: string | null } | undefined;
     const buyerGstins = new Map(customers.map((customer) => [String(customer.name ?? ''), customer.gstin ?? null]));
     const split = outputTaxSplit(invoices, { gstin: company?.gstin, state_code: company?.state_code }, (name) => buyerGstins.get(name));
@@ -101,7 +106,7 @@ async function buildExport(type: string, period: Period): Promise<{ filename: st
       filename: 'jde-gst-summary.csv',
       rows: [
         ['Metric', 'Amount'],
-        ['Sales invoiced', Math.round(totalRevenue)],
+        ['Sales invoiced', Math.round(totalRevenue * 100) / 100],
         ['Output GST charged', gst.outputTax],
         ['  of which IGST', split.igst],
         ['  of which CGST', split.cgst],
@@ -124,7 +129,7 @@ async function buildExport(type: string, period: Period): Promise<{ filename: st
     const owedPurchases = (await listRows('purchase_orders', companyId)) as unknown as PurchaseOrder[];
     const receivables = agingRows(owedInvoices.map((i) => ({ key: i.customer, date: i.date, due: invoiceBalanceDue(i) })), today);
     const payables = agingRows(
-      owedPurchases.filter((p) => p.status === 'received').map((p) => ({ key: p.supplier, date: p.date, due: Number(p.total) - Number(p.paid) })),
+      owedPurchases.filter((p) => p.status === 'received').map((p) => ({ key: p.supplier, date: p.date, due: purchaseDue(p) })),
       today
     );
     return {
@@ -143,7 +148,9 @@ async function buildExport(type: string, period: Period): Promise<{ filename: st
 
   // Sales less what those sales cost, from the batches the goods came out of — not sales less
   // everything bought in the same window, which is a different figure entirely.
-  const cost = costOfSales(invoices, invoiceItems, consumptions);
+  const costs = new Map(products.map(p => [p.id, Number(p.cost_price)]));
+  const cost = costOfSales(invoices, invoiceItems, consumptions, id => costs.get(id) ?? 0);
+  const salesTax = Math.round(invoices.reduce((total, row) => total + Number(row.gst_amount || 0), 0) * 100) / 100;
   const profit = grossProfit(invoices, cost);
   const notKnown = 'Not known';
   return {
@@ -151,12 +158,14 @@ async function buildExport(type: string, period: Period): Promise<{ filename: st
     rows: [
       ['Line Item', 'Amount'],
       ['Sales (GST included)', totalRevenue],
-      ['Less: GST collected', profit ? -profit.gstCollected : notKnown],
-      ['Net Sales (before GST)', profit ? profit.netSales : notKnown],
+      ['Less: GST collected', -salesTax],
+      ['Net Sales (before GST)', Math.round((totalRevenue - salesTax) * 100) / 100],
+      ['Lines using estimated cost', cost.estimatedLines],
       ['Cost of Goods Sold', cost.complete ? -cost.cost : notKnown],
       ['Gross Profit', profit ? profit.grossProfit : notKnown],
       ['Operating Expenses', -totalExpenses],
-      ['Net Result', profit ? profit.grossProfit - totalExpenses : notKnown],
+      ['Balances written off', -writeoffs],
+      ['Net Result', profit ? profit.grossProfit - totalExpenses - writeoffs : notKnown],
       ['Purchases in this period', -totalPurchaseSpend],
       ...(cost.complete ? [] : [['Invoice lines with no recorded cost', cost.linesWithoutCost]]),
     ],

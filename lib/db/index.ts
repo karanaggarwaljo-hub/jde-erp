@@ -166,6 +166,39 @@ export async function listRows(table: TableName, companyId?: string): Promise<Ar
     rows.push(...next);
   }
 
+  // Only project the amounts/dates required by the screens. The audit tables
+  // themselves stay outside the generic read/write API.
+  if (scoped && companyId && rows.length) {
+    const byId = new Map(rows.map(row => [String(row.id), row]));
+    if (table === 'invoice_items') {
+      const returns = await allPages((from, to) => getClient().from('jde_sales_return_items')
+        .select('invoice_item_id, qty, condition').eq('company_id', companyId).order('id').range(from, to));
+      for (const line of returns) {
+        const row = byId.get(line.invoice_item_id);
+        if (row && line.condition !== 'damaged') row.restocked = Number(row.restocked ?? 0) + Number(line.qty);
+      }
+    }
+    if (table === 'invoices' && rows.some(r => Number(r.settlement_write_off) > 0)) {
+      const entries = await allPages((from, to) => getClient().from('jde_invoice_writeoffs')
+        .select('invoice_id, date, amount').eq('company_id', companyId).order('date').order('id').range(from, to));
+      for (const entry of entries) {
+        const row = byId.get(entry.invoice_id);
+        if (row) {
+          const history = (row.writeoffs ?? []) as unknown[];
+          history.push({ date: entry.date, amount: entry.amount });
+          row.writeoffs = history;
+        }
+      }
+    }
+    if (table === 'purchase_orders') {
+      const returns = await allPages((from, to) => getClient().from('jde_purchase_returns')
+        .select('purchase_order_id, total').eq('company_id', companyId).order('id').range(from, to));
+      for (const credit of returns) {
+        const row = byId.get(credit.purchase_order_id);
+        if (row) row.return_credit = Number(row.return_credit ?? 0) + Number(credit.total);
+      }
+    }
+  }
   return rows;
 }
 
@@ -622,7 +655,7 @@ export async function writeOffInvoiceBalance(input: WriteOffInvoiceBalanceInput)
 }
 
 export type InvoiceCostRows = {
-  items: Array<{ id: string }>;
+  items: Array<{ id: string; qty: number }>;
   consumptions: Array<{ invoice_item_id: string; qty: number; unit_cost: number }>;
 };
 
@@ -638,12 +671,12 @@ export async function getInvoiceCostRows(companyId: string, invoiceId: string): 
   const client = getClient();
   const { data: items, error: itemsError } = await client
     .from(supaTable('invoice_items'))
-    .select('id')
+    .select('id, qty')
     .eq('company_id', companyId)
     .eq('invoice_id', invoiceId);
   if (itemsError) throw itemsError;
 
-  const rows = (items as Array<{ id: string }> | null) ?? [];
+  const rows = (items as InvoiceCostRows['items'] | null) ?? [];
   if (rows.length === 0) return { items: [], consumptions: [] };
 
   const { data: consumptions, error: consumptionsError } = await client
@@ -699,6 +732,8 @@ export type SavePurchaseInput = {
    *  identical file. Blank is allowed: plenty of small bills carry no number at all. */
   supplierInvoiceNo?: string | null;
   supplierInvoiceDate?: string | null;
+  gstAmount?: number | null;
+  gstRate?: number | null;
 };
 
 /** Atomically records a new purchase — PO header, line items, GRN, FIFO stock layers, and
@@ -709,7 +744,9 @@ export type SavePurchaseInput = {
  *  than guessing one, since the id column is globally unique across all companies. */
 export async function savePurchase(input: SavePurchaseInput): Promise<Record<string, unknown>> {
   const { data, error } = await getClient()
-    .rpc('jde_save_purchase', {
+    .rpc('jde_save_purchase_checked', {
+      p_gst_rate: input.gstRate ?? null,
+      p_gst_amount: input.gstAmount ?? null,
       p_company_id: input.companyId,
       p_supplier_id: input.supplierId,
       p_supplier_name: input.supplierName,
@@ -728,39 +765,24 @@ export async function savePurchase(input: SavePurchaseInput): Promise<Record<str
   return data as Record<string, unknown>;
 }
 
-/** Records the GST on a purchase (its rate and amount), for the GST return. Kept out of
- *  jde_save_purchase so that function's signature stays as it is: the total and the stock costs,
- *  which are what money and stock depend on, are already saved by then, and already include it. */
-export async function setPurchaseGst(companyId: string, poId: string, gstRate: number | null, gstAmount: number): Promise<void> {
-  const { error } = await getClient()
-    .from('jde_purchase_orders')
-    .update({ gst_rate: gstRate, gst_amount: gstAmount })
-    .eq('company_id', companyId)
-    .eq('id', poId);
-  if (error) throw error;
-}
-
-export type RecordPurchasePaymentInput = {
-  companyId: string;
-  poId: string;
-  amount: number;
-};
-
-/** Atomically records a payment against one purchase order: the amount paid on the order and the
- *  supplier's outstanding payable move together inside jde_record_purchase_payment, so they can
- *  never disagree. The database is the sole judge of how much is still owing — it locks the order
- *  and rejects a payment larger than the balance, an amount of zero or less, and an order that is
- *  already settled, rather than trusting whatever the browser calculated. */
-export async function recordPurchasePayment(input: RecordPurchasePaymentInput): Promise<Record<string, unknown>> {
-  const { data, error } = await getClient()
-    .rpc('jde_record_purchase_payment', {
-      p_company_id: input.companyId,
-      p_po_id: input.poId,
-      p_amount: input.amount,
-    })
-    .single();
+export async function recordPurchasePayment(input: {
+  companyId: string; poId: string; amount: number; date: string;
+  reference: string; money: unknown; actor: string;
+}): Promise<Record<string, unknown>> {
+  const { data, error } = await getClient().rpc('jde_pay_order', {
+    p_company_id: input.companyId, p_po_id: input.poId, p_amount: input.amount,
+    p_date: input.date, p_reference: input.reference, p_money: input.money, p_actor: input.actor,
+  }).single();
   if (error) throw error;
   return data as Record<string, unknown>;
+}
+
+export async function changeCheque(companyId: string, id: string, status: string, date: string) {
+  const { data, error } = await getClient().rpc('jde_change_cheque', {
+    p_company_id: companyId, p_id: id, p_status: status, p_day: date,
+  });
+  if (error) throw error;
+  return data as { cheque: ChequeRow; undone: string | null };
 }
 
 /** Server-only: the id of the purchase already recorded from this exact invoice file, if any —
@@ -1292,66 +1314,36 @@ function shiftDays(isoDate: string, days: number): string {
 
 export async function getDayBookRows(companyId: string, from: string, to: string): Promise<DayBookRowSets> {
   const client = getClient();
-  const byDate = (table: string, column = 'date') => {
-    let query = client.from(table).select('*').eq('company_id', companyId);
-    if (from) query = query.gte(column, from);
-    if (to) query = query.lte(column, to);
-    return query;
-  };
-  // A day either side, then narrowed exactly once the timestamp is read in Indian time.
-  const byCreatedAt = (table: string) => {
-    let query = client.from(table).select('*').eq('company_id', companyId);
-    if (from) query = query.gte('created_at', `${shiftDays(from, -1)}T00:00:00Z`);
-    if (to) query = query.lte('created_at', `${shiftDays(to, 1)}T23:59:59Z`);
-    return query;
-  };
-
-  const [
-    invoices, receipts, purchases, supplierPayments, expenses, salesReturns, purchaseReturns, settlements,
-  ] = await Promise.all([
-    byDate('jde_invoices'),
-    byDate('jde_payments_received'),
-    byDate('jde_purchase_orders'),
-    byDate('jde_supplier_payments'),
-    byDate('jde_expenses'),
-    byCreatedAt('jde_sales_returns'),
-    byCreatedAt('jde_purchase_returns'),
-    byDate('jde_invoice_writeoffs'),
+  const byDate = (table: string, column = 'date') => allPages<Record<string, unknown>>((start, end) => {
+    let q = client.from(table).select('*').eq('company_id', companyId);
+    if (from) q = q.gte(column, column === 'date' ? from : shiftDays(from, -1) + 'T00:00:00Z');
+    if (to) q = q.lte(column, column === 'date' ? to : shiftDays(to, 1) + 'T23:59:59Z');
+    return q.order('id').range(start, end);
+  });
+  const [invoices, receipts, purchases, supplierPayments, expenses, salesReturns, purchaseReturns, settlements] =
+    await Promise.all([
+      byDate('jde_invoices'), byDate('jde_payments_received'), byDate('jde_purchase_orders'),
+      byDate('jde_supplier_payments'), byDate('jde_expenses'), byDate('jde_sales_returns', 'created_at'),
+      byDate('jde_purchase_returns', 'created_at'), byDate('jde_invoice_writeoffs'),
+    ]);
+  const related = (table: string, key: string, parents: Record<string, unknown>[]) =>
+    inChunks(parents.map(row => String(row.id)), chunk =>
+      allPages<Record<string, unknown>>((start, end) => client.from(table).select('*')
+        .eq('company_id', companyId).in(key, chunk).order('id').range(start, end)));
+  // Later refunds change invoice.paid. Include them when reconstructing original
+  // takings even if the requested window ends before the refund.
+  const [paymentAllocations, supplierPaymentAllocations, allCredits, failed] = await Promise.all([
+    related('jde_payment_allocations', 'invoice_id', invoices),
+    related('jde_supplier_payment_allocations', 'po_id', purchases),
+    related('jde_sales_returns', 'invoice_id', invoices),
+    related('jde_money_entries', 'source_id', salesReturns),
   ]);
+  const bounced = new Set(failed.filter(e => e.kind === 'sale_refund' && e.cheque_status === 'bounced').map(e => e.source_id));
+  const credits = [...new Map([...salesReturns, ...allCredits].map(row => [row.id, row])).values()];
+  return { invoices, receipts, purchases, supplierPayments, expenses, purchaseReturns, settlements,
+    paymentAllocations, supplierPaymentAllocations,
+    salesReturns: credits.map(r => ({ ...r, refund_bounced: bounced.has(r.id) })) };
 
-  for (const result of [invoices, receipts, purchases, supplierPayments, expenses, salesReturns, purchaseReturns, settlements]) {
-    if (result.error) throw result.error;
-  }
-
-  // Allocations are not filtered by date on purpose: working out what a sale took at the counter
-  // means subtracting everything ever allocated to it, including payments made after the range.
-  const invoiceIds = (invoices.data ?? []).map((row) => (row as { id: string }).id);
-  const purchaseIds = (purchases.data ?? []).map((row) => (row as { id: string }).id);
-
-  const [paymentAllocations, supplierPaymentAllocations] = await Promise.all([
-    invoiceIds.length
-      ? client.from('jde_payment_allocations').select('invoice_id, amount').eq('company_id', companyId).in('invoice_id', invoiceIds)
-      : Promise.resolve({ data: [], error: null }),
-    purchaseIds.length
-      ? client.from('jde_supplier_payment_allocations').select('po_id, amount').eq('company_id', companyId).in('po_id', purchaseIds)
-      : Promise.resolve({ data: [], error: null }),
-  ]);
-  if (paymentAllocations.error) throw paymentAllocations.error;
-  if (supplierPaymentAllocations.error) throw supplierPaymentAllocations.error;
-
-  const rows = (result: { data: unknown }) => (result.data as Array<Record<string, unknown>>) ?? [];
-  return {
-    invoices: rows(invoices),
-    paymentAllocations: rows(paymentAllocations),
-    receipts: rows(receipts),
-    purchases: rows(purchases),
-    supplierPaymentAllocations: rows(supplierPaymentAllocations),
-    supplierPayments: rows(supplierPayments),
-    expenses: rows(expenses),
-    salesReturns: rows(salesReturns),
-    purchaseReturns: rows(purchaseReturns),
-    settlements: rows(settlements),
-  };
 }
 
 export type DeleteSalesReturnResult = { id: string; credit_total: number; invoice_restored: boolean };
@@ -2069,7 +2061,7 @@ async function salesDetailFor(companyId: string, invoiceIds: string[], productId
   const itemIds = items.map((item) => item.id);
   const [returnItems, consumptions] = await Promise.all([
     inChunks(itemIds, async (chunk) => {
-      const { data, error } = await client.from('jde_sales_return_items').select('invoice_item_id, qty').eq('company_id', companyId).in('invoice_item_id', chunk);
+      const { data, error } = await client.from('jde_sales_return_items').select('invoice_item_id, qty, condition').eq('company_id', companyId).in('invoice_item_id', chunk);
       if (error) throw error;
       return (data as import('../part-profit').ProfitReturnItem[]) ?? [];
     }),

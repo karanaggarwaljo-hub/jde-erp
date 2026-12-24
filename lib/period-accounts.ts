@@ -28,8 +28,9 @@ function num(value: unknown): number {
 }
 
 /** `gst_amount` is the tax the bill records: part of its total, but the government's money. */
-export type PeriodInvoice = { id: string; total: number | string; gst_amount?: number | string | null };
-export type PeriodInvoiceItem = { id: string; invoice_id: string; product_id?: string | null; qty?: number | string | null; name?: string | null };
+export type PeriodInvoice = { date?: string; settlement_write_off?: number | string;
+  writeoffs?: { date: string; amount: number }[]; id: string; total: number | string; gst_amount?: number | string | null };
+export type PeriodInvoiceItem = { restocked?: number; id: string; invoice_id: string; product_id?: string | null; qty?: number | string | null; name?: string | null };
 export type PeriodConsumption = { invoice_item_id: string; qty: number | string | null; unit_cost: number | string | null };
 
 export type CostOfSales = {
@@ -63,8 +64,12 @@ export function costOfSales(
 ): CostOfSales {
   const invoiceIds = new Set(invoices.map((invoice) => invoice.id));
 
+  const units = new Map<string, number>();
+  const unpriced = new Set<string>();
   const costByItem = new Map<string, number>();
   for (const draw of consumptions) {
+    units.set(draw.invoice_item_id, (units.get(draw.invoice_item_id) ?? 0) + num(draw.qty));
+    if (num(draw.qty) <= 0 || num(draw.unit_cost) <= 0) unpriced.add(draw.invoice_item_id);
     costByItem.set(draw.invoice_item_id, (costByItem.get(draw.invoice_item_id) ?? 0) + num(draw.qty) * num(draw.unit_cost));
   }
 
@@ -77,14 +82,17 @@ export function costOfSales(
     if (!invoiceIds.has(item.invoice_id)) continue;
     const drawn = costByItem.get(item.id);
     // Never silently valued at zero: that would report the whole line as profit.
-    const known = drawn !== undefined && (drawn > 0 || num(item.qty ?? 1) <= 0);
+    const expected = Math.max(0, num(item.qty) - num(item.restocked));
+    if (item.qty != null && expected === 0 && drawn === undefined) continue;
+    const coverage = item.qty == null || Math.abs((units.get(item.id) ?? 0) - expected) < 0.000001;
+    const known = coverage && drawn !== undefined && !unpriced.has(item.id) && drawn > 0;
     if (known) {
       cost += drawn;
       continue;
     }
     const today = item.product_id && currentCost ? currentCost(item.product_id) : 0;
-    if (today > 0) {
-      cost += today * num(item.qty ?? 0);
+    if (today > 0 && expected > 0 && (drawn === undefined || (coverage && drawn === 0))) {
+      cost += today * expected;
       estimatedLines += 1;
       continue;
     }
@@ -211,4 +219,19 @@ export function outputTaxSplit(
     stateTax: round2(stateTax),
     stateTaxName: supplyTax(seller.gstin, null, null, seller.state_code).localTax,
   };
+}
+
+// Write-offs belong to the day of settlement. A later credit may reduce the
+// header's forgiven balance, so use no more than that remaining balance.
+export function periodWriteoffs(bills: PeriodInvoice[], period: {start: string | null; end: string | null}) {
+  let sum = 0;
+  for (const bill of bills) {
+    let open = num(bill.settlement_write_off);
+    for (const w of bill.writeoffs ?? [{date: bill.date, amount: open}]) {
+      const amount = Math.min(num(w.amount), open);
+      if (w.date && (!period.start || w.date >= period.start) && (!period.end || w.date <= period.end)) sum += amount;
+      open -= amount;
+    }
+  }
+  return round2(sum);
 }

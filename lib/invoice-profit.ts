@@ -17,7 +17,7 @@
 
 import { round2 } from '@/lib/money';
 
-export type ProfitInvoiceItem = { id: string };
+export type ProfitInvoiceItem = { id: string; qty?: number | string };
 
 export type ProfitConsumption = {
   invoice_item_id: string;
@@ -41,8 +41,12 @@ function num(value: number | string | null | undefined): number {
 
 /** Adds up what the goods on one invoice cost, from the FIFO draws recorded against its lines. */
 export function invoiceCostOfGoods(items: ProfitInvoiceItem[], consumptions: ProfitConsumption[]): InvoiceCost {
+  const quantities = new Map<string, number>();
+  const unknown = new Set<string>();
   const costByItem = new Map<string, number>();
   for (const draw of consumptions) {
+    if (num(draw.qty) <= 0 || num(draw.unit_cost) <= 0) unknown.add(draw.invoice_item_id);
+    quantities.set(draw.invoice_item_id, (quantities.get(draw.invoice_item_id) ?? 0) + num(draw.qty));
     const previous = costByItem.get(draw.invoice_item_id) ?? 0;
     costByItem.set(draw.invoice_item_id, previous + num(draw.qty) * num(draw.unit_cost));
   }
@@ -53,7 +57,7 @@ export function invoiceCostOfGoods(items: ProfitInvoiceItem[], consumptions: Pro
     const lineCost = costByItem.get(item.id);
     // A line with no draw at all is a line whose cost nobody recorded — most often a free-text
     // line sold without a stocked product behind it. Counted, never silently valued at zero.
-    if (lineCost === undefined) linesWithoutCost += 1;
+    if (lineCost === undefined || unknown.has(item.id) || (item.qty != null && Math.abs(num(item.qty) - (quantities.get(item.id) ?? 0)) > 0.000001)) linesWithoutCost += 1;
     else cost += lineCost;
   }
 

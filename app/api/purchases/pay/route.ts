@@ -1,7 +1,7 @@
 import { dbErrorMessage, isBusinessRuleError, recordPurchasePayment } from '@/lib/db';
 import { checkCompanyAccess } from '@/lib/auth/dal';
 import { money, recordAudit } from '@/lib/audit-log';
-import { recordMoney } from '@/lib/cash-book';
+import { resolveMoney } from '@/lib/cash-book';
 import { shopDay } from '@/lib/logbook';
 
 export const dynamic = 'force-dynamic';
@@ -33,11 +33,13 @@ export async function POST(request: Request) {
   if (!access.ok) return Response.json({ error: access.error }, { status: access.status });
 
   try {
-    const po = await recordPurchasePayment({ companyId, poId, amount });
-    // Paid by cheque: into the cheque register (lib/cash-book.ts).
-    await recordMoney(companyId, access.user.email, {
-      kind: 'purchase_payment', date: shopDay(new Date()), amount: -amount, raw: body?.money,
-      sourceType: 'purchase', sourceId: poId, party: String(po.supplier ?? ''),
+    if (typeof body.reference !== 'string' || !body.reference.trim()) {
+      return Response.json({ error: 'Reopen this payment to generate a reference.' }, { status: 400 });
+    }
+    const details = await resolveMoney(companyId, body.money, 'out');
+    const po = await recordPurchasePayment({
+      companyId, poId, amount, date: shopDay(new Date()), reference: body.reference,
+      money: details, actor: access.user.email,
     });
     await recordAudit({
       companyId, action: 'purchase.payment', entity: 'purchase_orders', entityId: poId,

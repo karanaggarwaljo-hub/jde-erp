@@ -14,23 +14,55 @@
  * confirmation — not a trimmed-down copy missing the fields those already expect.
  */
 
-export type LedgerInvoice = { id: string; customer: string; date: string; total: number };
+import { round2 } from './money';
+import { istDate } from './daybook';
+
+type Credit = { id: string; invoice_id: string; credit_total: number; refund_or_credit_amount: number; created_at: string };
+export type LedgerInvoice = {
+  status?: string; paid?: number | string; settlement_write_off?: number | string;
+  writeoffs?: Array<{ date: string; amount: number }>; id: string; customer: string; date: string; total: number };
 export type LedgerPayment = { id: string; customer: string; date: string; amount: number; created_at: string };
 export type LedgerAllocation = { payment_id: string; invoice_id: string; amount: number };
 
 export type LedgerEntry<Invoice extends LedgerInvoice, Payment extends LedgerPayment> =
-  | { kind: 'invoice'; date: string; sortKey: string; invoice: Invoice }
+  | { kind: 'invoice'; date: string; sortKey: string; invoice: Invoice; billed: number; direct: number }
+  | { kind: 'adjustment'; date: string; sortKey: string; label: string; credit: number; refunded: number }
   | { kind: 'payment'; date: string; sortKey: string; payment: Payment; appliedTo: { invoiceId: string; amount: number }[] };
 
 export function buildCustomerLedger<Invoice extends LedgerInvoice, Payment extends LedgerPayment>(
   customerName: string,
   invoices: Invoice[],
   payments: Payment[],
-  allocations: LedgerAllocation[]
+  allocations: LedgerAllocation[],
+  credits: Credit[] = []
 ): LedgerEntry<Invoice, Payment>[] {
   const invoiceEntries: LedgerEntry<Invoice, Payment>[] = invoices
-    .filter((invoice) => invoice.customer === customerName)
-    .map((invoice) => ({ kind: 'invoice', date: invoice.date, sortKey: `${invoice.date}T00:00 ${invoice.id}`, invoice }));
+    .filter(i => i.customer === customerName && i.status !== 'draft' && i.status !== 'cancelled')
+    .flatMap((invoice): LedgerEntry<Invoice, Payment>[] => {
+      const { id, date } = invoice;
+      const additions: LedgerEntry<Invoice, Payment>[] = [];
+      const allocated = allocations.reduce((n, a) => n + (a.invoice_id === id ? Number(a.amount) : 0), 0);
+      let billed = Number(invoice.total);
+      let direct = Number(invoice.paid ?? 0) - allocated;
+      // Invoice totals and paid are already net of returns. Reconstruct the issue event.
+      for (const c of credits.filter(c => c.invoice_id === id)) {
+        const day = istDate(c.created_at);
+        const credit = Number(c.credit_total), refunded = Number(c.refund_or_credit_amount);
+        billed += credit;
+        direct += refunded;
+        additions.push({kind: 'adjustment', date: day, sortKey: day + 'T23:59:59 R' + c.id,
+          label: 'Return ' + c.id + ' on ' + id, credit, refunded});
+      }
+      let remaining = Number(invoice.settlement_write_off ?? 0);
+      for (const [index, w] of (invoice.writeoffs ?? [{ date, amount: remaining }]).entries()) {
+        const credit = Math.min(remaining, Number(w.amount));
+        if (credit > 0) additions.push({kind: 'adjustment', date: w.date, sortKey: w.date + 'T23:59:59 W' + id + '-' + index,
+          label: 'Written off on ' + id, credit, refunded: 0});
+        remaining = round2(remaining - credit);
+      }
+      return [{ kind: 'invoice', date, sortKey: date + 'T00:00 ' + id, invoice,
+        billed: round2(billed), direct: Math.max(0, round2(direct)) }, ...additions];
+    });
 
   const paymentEntries: LedgerEntry<Invoice, Payment>[] = payments
     .filter((payment) => payment.customer === customerName)
@@ -58,7 +90,11 @@ export function buildCustomerLedger<Invoice extends LedgerInvoice, Payment exten
 export function runningBalanceAfter<Invoice extends LedgerInvoice, Payment extends LedgerPayment>(
   entries: LedgerEntry<Invoice, Payment>[]
 ): number {
-  return entries.reduce((balance, entry) => (
-    entry.kind === 'invoice' ? balance + Number(entry.invoice.total) : balance - Number(entry.payment.amount)
-  ), 0);
+  return entries.reduce((balance, entry) => round2(balance + ledgerMovement(entry)), 0);
+}
+
+export function ledgerMovement(entry: LedgerEntry<LedgerInvoice, LedgerPayment>): number {
+  if (entry.kind === 'invoice') return round2(entry.billed - entry.direct);
+  if (entry.kind === 'adjustment') return round2(entry.refunded - entry.credit);
+  return -Number(entry.payment.amount);
 }

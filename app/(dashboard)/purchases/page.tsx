@@ -26,6 +26,8 @@ import { cleanScannedEmail, cleanScannedPhone, contactFills } from '@/lib/suppli
 import { cleanHsnCode } from '@/lib/hsn';
 import { matchImportedLine, normalizeImportText, planFieldUpdates, rememberedNamesFor, supplierNameKey, type MatchableProduct, type RememberedNames } from '@/lib/import-matching';
 import { savePurchase, receivePurchaseStock, recordPurchasePayment } from '@/lib/client-purchases';
+import { purchaseDue } from '@/lib/purchase-balance';
+import { isChequeDate } from '@/lib/cheques';
 import { billGstTotals, cleanGstPercent, purchaseGstRate, scannedBillGst, scannedLineDiscount, withGstCosts } from '@/lib/purchase-gst';
 import { buildLastPaidIndex, partLabeler } from '@/lib/purchase-entry';
 import { brandKey, hasNumber } from '@/lib/part-numbers';
@@ -171,7 +173,7 @@ export default function PurchasesPage() {
   const { reload: reloadGrns } = useCompanyTable<Grn>('grns');
   const { rows: poItems, reload: reloadPoItems } = useCompanyTable<PoItem>('po_items');
   // Read-only here: what has been credited back against each purchase, for the bill worksheet.
-  const { rows: supplierReturns } = useCompanyTable<{ purchase_order_id: string; total: number }>('purchase_returns');
+  const { rows: supplierReturns, reload: reloadSupplierReturns } = useCompanyTable<{ purchase_order_id: string; total: number }>('purchase_returns');
   // What each supplier calls a part, kept when a bill line is linked by hand (lib/import-matching.ts).
   type SupplierPartName = { id: string; supplier: string; name_key: string; product_id: string; supplier_text?: string };
   const { rows: supplierPartNames, create: createSupplierPartName, update: updateSupplierPartName } = useCompanyTable<SupplierPartName>('supplier_part_names');
@@ -232,6 +234,9 @@ export default function PurchasesPage() {
   // needs to disable, so this is one id rather than a page-wide saving flag.
   const [receivingPoId, setReceivingPoId] = useState<string | null>(null);
   const [supplierName, setSupplierName] = useState('');
+  const [billDate, setBillDate] = useState('');
+  const [taxIncluded, setTaxIncluded] = useState('');
+  const [paymentRef, setPaymentRef] = useState('');
   const [purchaseDate, setPurchaseDate] = useState(todayIso());
   const [supplierInvoiceNo, setSupplierInvoiceNo] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('unpaid');
@@ -281,6 +286,7 @@ export default function PurchasesPage() {
   const rememberedNames = importPreview ? rememberedNamesFor(supplierPartNames, importPreview.supplier) : undefined;
   // Each line at its cost with GST (the owner's choice: a part's cost includes the GST paid), which
   // is what is compared with a part's cost, put into stock and added up (lib/purchase-gst.ts).
+  const supplierRates = importPreview ? withGstCosts(importPreview.lines, {...importPreview.gst, separateFreight: 0}) : [];
   const importCostedLines = importPreview ? withGstCosts(importPreview.lines, importPreview.gst) : [];
   const importGstTotals = billGstTotals(importPreview?.lines ?? [], importPreview?.gst ?? { percent: 0, pricesInclude: false });
   const importReviews = importPreview ? reviewImportedLines(importCostedLines, products, importLinks, rememberedNames) : [];
@@ -302,12 +308,14 @@ export default function PurchasesPage() {
   const selectedReturnLines = returnableItems
     .map((item) => ({ item, qty: Number(returnQuantities[item.id] ?? 0) }))
     .filter(({ qty }) => Number.isFinite(qty) && qty > 0);
-  const returnTotal = selectedReturnLines.reduce((sum, { item, qty }) => sum + qty * Number(item.unit_cost), 0);
+  const returnTotal = selectedReturnLines.reduce((sum, { item, qty }) => sum + qty * Number(item.supplier_unit_cost ?? item.unit_cost), 0);
   const hasInvalidReturnQuantity = selectedReturnLines.some(({ item, qty }) => qty > Number(returnableQtyByPoItemId?.[item.id] ?? 0));
 
   const openPurchaseModal = () => {
     setSupplierName('');
     setPurchaseDate(todayIso());
+    setBillDate('');
+    setTaxIncluded('');
     // Cleared on purpose: carrying the last bill number into the next purchase would be refused as
     // a duplicate, and a stale number left in the box is worse than an empty one.
     setSupplierInvoiceNo('');
@@ -388,7 +396,7 @@ export default function PurchasesPage() {
         lines: selectedReturnLines.map(({ item, qty }) => ({ poItemId: item.id, qty })),
         note: returnNote,
       });
-      await Promise.all([reloadPurchaseOrders(), reloadPoItems(), reloadGrns(), reloadSuppliers(), reloadProducts()]);
+      await Promise.all([reloadPurchaseOrders(), reloadPoItems(), reloadGrns(), reloadSuppliers(), reloadProducts(), reloadSupplierReturns()]);
       const returnNumber = typeof result.return_number === 'string' ? ` (${result.return_number})` : '';
       setFeedback(`${returningOrder.id}: supplier return of ₹${returnTotal.toLocaleString()} recorded${returnNumber}. Stock and supplier balance were updated together.`);
       setReturningOrder(null);
@@ -580,10 +588,12 @@ export default function PurchasesPage() {
         paid,
         status: 'received',
         supplierInvoiceNo,
+        supplierInvoiceDate: billDate || null,
+        gstAmount: taxIncluded ? Number(taxIncluded) : undefined,
         money: purchaseMoney,
       });
 
-      await Promise.all([reloadPurchaseOrders(), reloadPoItems(), reloadGrns(), reloadSuppliers(), reloadProducts()]);
+      await Promise.all([reloadPurchaseOrders(), reloadPoItems(), reloadGrns(), reloadSuppliers(), reloadProducts(), reloadSupplierReturns()]);
 
       setShowPurchaseModal(false);
       setFeedback(`${po.id} recorded — ${items.length} item(s) added to stock from ${supplierRow.name}.`);
@@ -627,10 +637,12 @@ export default function PurchasesPage() {
   };
 
   const openPaymentModal = (po: PurchaseOrder) => {
+    setPaymentRef(crypto.randomUUID());
+    setPayMoney(null);
     setPayingOrder(po);
     // Defaults to settling it in full, which is what "mark this as paid" usually means — still
     // editable for a part payment.
-    setPayAmount(Number(po.total || 0) - Number(po.paid || 0));
+    setPayAmount(purchaseDue(po));
     setPayError('');
   };
 
@@ -643,7 +655,7 @@ export default function PurchasesPage() {
       // The order's paid amount and the supplier's balance move together inside one database
       // transaction, and how much is still owing is decided there — this figure is only a
       // request. An over-payment or a double submit comes back as a message, not a wrong balance.
-      await recordPurchasePayment({ companyId: activeCompany.id, poId: payingOrder.id, amount: payAmount, money: payMoney });
+      await recordPurchasePayment({ companyId: activeCompany.id, poId: payingOrder.id, reference: paymentRef, amount: payAmount, money: payMoney });
       await Promise.all([reloadPurchaseOrders(), reloadSuppliers()]);
       setFeedback(`₹${money(payAmount)} payment recorded against ${payingOrder.id}.`);
       setPayingOrder(null);
@@ -718,7 +730,7 @@ export default function PurchasesPage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ base64, mimeType, pages, fileHash, fileName: file.name, companyId: activeCompany?.id }),
         });
-        const data = (await parseJsonOrThrow(res, 'Failed to scan document.')) as { items?: unknown; supplier_name?: string; supplier_gstin?: string; supplier_phone?: string; supplier_email?: string; supplier_invoice_no?: string; bill_gst_percent?: unknown; prices_include_gst?: unknown; bill_total?: unknown; bill_discount?: unknown; other_charges?: unknown };
+        const data = (await parseJsonOrThrow(res, 'Failed to scan document.')) as { items?: unknown; supplier_name?: string; supplier_gstin?: string; supplier_phone?: string; supplier_email?: string; supplier_invoice_no?: string; buyer_name?: string; printed_gst?: number; po_date?: string; bill_gst_percent?: unknown; prices_include_gst?: unknown; bill_total?: unknown; bill_discount?: unknown; other_charges?: unknown };
 
         // HSN codes as digits only ("8431.49.90" → 84314990), so they are saved the way GST wants.
         const items: ImportedLine[] = Array.isArray(data.items) ? (data.items as ImportedLine[]).map((line) => ({ ...line, hsn_code: cleanHsnCode(line.hsn_code), gst_percent: cleanGstPercent(line.gst_percent), discount_percent: scannedLineDiscount(line) })) : [];
@@ -733,6 +745,9 @@ export default function PurchasesPage() {
           supplierGstin: typeof data.supplier_gstin === 'string' ? data.supplier_gstin : '',
           supplierPhone: cleanScannedPhone(data.supplier_phone),
           supplierEmail: cleanScannedEmail(data.supplier_email),
+          buyerName: data.buyer_name?.trim(),
+          printedGst: typeof data.printed_gst === 'number' ? String(data.printed_gst) : '',
+          supplierDate: data.po_date && isChequeDate(data.po_date) ? data.po_date : '',
           supplierInvoiceNo: typeof data.supplier_invoice_no === 'string' ? data.supplier_invoice_no.trim() : '',
           fileHash,
           // The GST the bill charges, and whether its rates include it (lib/purchase-gst.ts).
@@ -760,11 +775,18 @@ export default function PurchasesPage() {
       setImportError('Tick at least one item to add.');
       return;
     }
+    if (importPreview.buyerName && importPreview.buyerName.toLowerCase() !== activeCompany.name.trim().toLowerCase()
+      && !window.confirm('The bill names ' + importPreview.buyerName + ' as buyer. Confirm this belongs to ' + activeCompany.name + '.')) return;
+    if (Math.abs(Number(importPreview.adjustment || 0)) > 2 || importedPreviewTotal <= 0) {
+      setImportError('Check the line amounts. Only rounding differences up to ₹2 can be adjusted.'); return;
+    }
+    if (importPreview.billTotal && Math.abs(importedPreviewTotal - importPreview.billTotal) >= .005 &&
+      !window.confirm('The selected lines differ from the printed bill. Save only these lines for ₹' + money(importedPreviewTotal) + '?')) return;
     setConfirmingImport(true);
     try {
       const supplierRow = await resolveSupplier(importPreview.supplier, importPreview.supplierGstin, { phone: importPreview.supplierPhone, email: importPreview.supplierEmail });
       // The total with GST: what the bill asks for, and what is owed to the supplier.
-      const importedTotal = importGstTotals.total;
+      const importedTotal = importedPreviewTotal;
 
       const knownProducts = [...products];
       const items = [];
@@ -796,6 +818,7 @@ export default function PurchasesPage() {
           part_number: matchedProduct?.part_number ?? '',
           name: matchedProduct?.name ?? line.description,
           qty: line.quantity,
+          supplier_unit_cost: supplierRates[index].unit_price,
           unit_cost: costed.unit_price,
           line_total: Math.round(line.quantity * costed.unit_price * 100) / 100,
         });
@@ -812,11 +835,12 @@ export default function PurchasesPage() {
         paid: importPaidAmount,
         status: 'received',
         sourceFileHash: importPreview.fileHash,
+        supplierInvoiceDate: importPreview.supplierDate || null,
         supplierInvoiceNo: importPreview.supplierInvoiceNo,
         money: importMoney,
         // Recorded on the purchase for the GST return, though the costs above already include it.
         gstRate: purchaseGstRate(importPreview.lines, importPreview.gst),
-        gstAmount: importGstTotals.gst,
+        gstAmount: importPreview.printedGst ? Number(importPreview.printedGst) : importGstTotals.gst,
       });
 
       // The purchase is now safely recorded, so fill in what this document taught us about parts
@@ -858,7 +882,7 @@ export default function PurchasesPage() {
         }
       }
 
-      await Promise.all([reloadPurchaseOrders(), reloadPoItems(), reloadGrns(), reloadSuppliers(), reloadProducts()]);
+      await Promise.all([reloadPurchaseOrders(), reloadPoItems(), reloadGrns(), reloadSuppliers(), reloadProducts(), reloadSupplierReturns()]);
 
       const enrichedNote = enriched > 0 ? ` Filled in missing details on ${enriched} existing part${enriched === 1 ? '' : 's'}.` : '';
       const failureNote = enrichFailures > 0 ? ` ${enrichFailures} part${enrichFailures === 1 ? '' : 's'} could not be updated — check them in Stock.` : '';
@@ -869,7 +893,8 @@ export default function PurchasesPage() {
       const rememberedNote = remembered > 0 ? ` Remembered ${supplierRow.name}'s name for ${remembered} part${remembered === 1 ? '' : 's'}, so their next bill matches by itself.` : '';
       const leftOff = importPreview.lines.length - importIncludedCount;
       const leftOffNote = leftOff > 0 ? ` ${leftOff} item${leftOff === 1 ? '' : 's'} on the bill left off, as you chose.` : '';
-      const gstNote = importGstTotals.gst > 0 ? ` (including ₹${importGstTotals.gst.toLocaleString('en-IN')} GST)` : '';
+      const shownTax = Number(importPreview.printedGst || importGstTotals.gst);
+      const gstNote = shownTax > 0 ? ` (including ₹${shownTax.toLocaleString('en-IN')} GST)` : '';
       const freightNote = importGstTotals.separateFreight > 0 ? ` ₹${importGstTotals.separateFreight.toLocaleString('en-IN')} freight paid separately was added to the parts' cost, not to what you owe ${supplierRow.name}.` : '';
       setFeedback(`${po.id} recorded from ${importPreview.fileName} — ${items.length} item(s), ₹${importedTotal.toLocaleString('en-IN')}${gstNote} from ${supplierRow.name}.${freightNote}${leftOffNote}${enrichedNote}${contactNote}${rememberedNote}${failureNote}`);
       setImportPreview(null);
@@ -887,7 +912,7 @@ export default function PurchasesPage() {
         already loaded; nothing here is estimated, projected or carried over from anywhere else.
         There is no month-on-month delta and no trend line because these records hold no
         comparable prior period — an invented one would be worse than none. ───────────────── */
-  const orderBalanceOf = (po: PurchaseOrder) => Number(po.total || 0) - Number(po.paid || 0);
+  const orderBalanceOf = (po: PurchaseOrder) => purchaseDue(po);
   const isReceived = (po: PurchaseOrder) => po.status === 'received';
 
   const totalPurchased = purchaseOrders.reduce((sum, po) => sum + Number(po.total || 0), 0);
@@ -981,7 +1006,7 @@ export default function PurchasesPage() {
   const pagePaid = pagedOrders.reduce((sum, po) => sum + Number(po.paid || 0), 0);
 
 
-  const importedPreviewTotal = importGstTotals.total;
+  const importedPreviewTotal = Math.round((importGstTotals.total + Number(importPreview?.adjustment || 0)) * 100) / 100;
   const importPaidAmount = amountReceived(importPaymentStatus, importedPreviewTotal, importAmountPaid);
 
   return (
@@ -1053,9 +1078,9 @@ export default function PurchasesPage() {
         <table className="erp-table">
           <thead><tr><th>Purchase #</th><th>Supplier</th><th>Date</th><th className="text-right">Items</th><th className="text-right">Total (₹)</th><th className="text-right">Paid (₹)</th><th className="text-right">Balance (₹)</th><th>Payment</th><th>Status</th><th className="text-center">Actions</th></tr></thead>
           <tbody>{pagedOrders.map((po) => {
-            const balance = Number(po.total) - Number(po.paid);
-            const paymentBadge = Number(po.paid) >= Number(po.total) ? 'badge-success' : Number(po.paid) > 0 ? 'badge-warning' : 'badge-danger';
-            const paymentLabel = Number(po.paid) >= Number(po.total) ? 'PAID' : Number(po.paid) > 0 ? 'PARTIAL' : 'UNPAID';
+            const balance = purchaseDue(po);
+            const paymentBadge = balance === 0 && po.status === 'received' ? 'badge-success' : Number(po.paid) > 0 ? 'badge-warning' : 'badge-danger';
+            const paymentLabel = balance === 0 && po.status === 'received' ? (Number(po.return_credit) > 0 ? 'SETTLED' : 'PAID') : Number(po.paid) > 0 ? 'PARTIAL' : 'UNPAID';
             // Share of this order that has actually been paid. An order with no total has no
             // meaningful share, so it gets the figure alone and no bar.
             const paidPercent = Number(po.total) > 0
@@ -1070,6 +1095,9 @@ export default function PurchasesPage() {
               <td>
                 <div className="qty-cell">
                   <strong className="text-success">₹{money(po.paid)}</strong>
+                  {Number(po.return_credit) > 0 && <small>Returned ₹{money(Number(po.return_credit))}</small>}
+                  {Number(po.return_credit) + Number(po.paid) > Number(po.total) &&
+                    <small>Supplier credit ₹{money(Number(po.return_credit) + Number(po.paid) - Number(po.total))}</small>}
                   {paidPercent !== null && (
                     <div className={`meter${paidPercent === 0 ? ' meter--out' : paidPercent < 100 ? ' meter--low' : ''}`} aria-hidden="true">
                       <i style={{ width: `${paidPercent}%` }} />
@@ -1209,6 +1237,7 @@ export default function PurchasesPage() {
         <PurchaseFormModal
           supplierName={supplierName} setSupplierName={setSupplierName}
           supplierOptions={supplierOptions}
+          billDate={billDate} setBillDate={setBillDate} taxIncluded={taxIncluded} setTaxIncluded={setTaxIncluded}
           purchaseDate={purchaseDate} setPurchaseDate={setPurchaseDate}
           supplierInvoiceNo={supplierInvoiceNo} setSupplierInvoiceNo={setSupplierInvoiceNo}
           partOptions={partOptions} lines={lines} setLines={setLines} updateLine={updateLine} lastPaid={lastPaid}

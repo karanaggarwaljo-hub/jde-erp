@@ -41,7 +41,7 @@ import { convertQuotation, getQuotation, saveQuotation, type QuotationDetail } f
 import { heldByProduct, shortfallNotice, stockShortfalls } from '@/lib/stock-shortfall';
 import { useCompanyTable } from '@/lib/useCompanyTable';
 import { usePartPhotos } from '@/lib/usePartPhotos';
-import { buildCustomerLedger } from '@/lib/customer-ledger';
+import { buildCustomerLedger, ledgerMovement, runningBalanceAfter } from '@/lib/customer-ledger';
 import AddCustomerModal from '@/components/AddCustomerModal';
 import { createPart } from '@/lib/client-inventory';
 import type { QuickPartInput } from '@/lib/quick-part';
@@ -162,7 +162,7 @@ export default function SalesPage() {
   const { rows: products, loading: productsLoading, reload: reloadProducts, update: updateProduct, activeCompany } = useCompanyTable<Product>('products');
   const photoFor = usePartPhotos();
   const { rows: customers, create: createCustomer, reload: reloadCustomers } = useCompanyTable<Customer>('customers');
-  const { rows: invoices, loading: invoicesLoading, reload: reloadInvoices } = useCompanyTable<Invoice>('invoices');
+  const { rows: invoices, loading: invoicesLoading, error: ledgerInvoiceError, reload: reloadInvoices } = useCompanyTable<Invoice>('invoices');
   const { rows: quotations, loading: quotationsLoading, reload: reloadQuotations } = useCompanyTable<Quotation>('quotations');
   const { rows: invoiceItems, loading: invoiceItemsLoading, reload: reloadInvoiceItems } = useCompanyTable<InvoiceItem>('invoice_items');
   // Job cards (lib/job-cards.ts): a repair job's parts live on one draft bill, opened from Job Cards.
@@ -170,10 +170,10 @@ export default function SalesPage() {
   const router = useRouter();
   const [jobLink, setJobLink] = useState<ReturnType<typeof readJobLink>>(null);
   const [activeJob, setActiveJob] = useState<{ job: JobCard; purpose: 'parts' | 'bill' } | null>(null);
-  const { rows: payments, reload: reloadPayments } = useCompanyTable<Payment>('payments_received');
-  const { rows: paymentAllocations } = useCompanyTable<PaymentAllocation>('payment_allocations');
+  const { rows: payments, reload: reloadPayments, error: paymentError, loading: paymentsLoading } = useCompanyTable<Payment>('payments_received');
+  const { rows: paymentAllocations, reload: reloadAllocations, error: allocationError, loading: allocationsLoading } = useCompanyTable<PaymentAllocation>('payment_allocations');
   // Only to grey out Edit and Delete on an invoice goods have already come back against.
-  const { rows: salesReturns, reload: reloadSalesReturns } = useCompanyTable<SalesReturnRow>('sales_returns');
+  const { rows: salesReturns, reload: reloadSalesReturns, error: returnErrorLedger, loading: returnsLoading } = useCompanyTable<SalesReturnRow>('sales_returns');
 
   // Each part's label, unique even for one part kept in two brands (lib/trade-history.ts). A line
   // is matched back to its part by this label, so every lookup below uses the same one.
@@ -1087,7 +1087,7 @@ Save it anyway?`,
           reason: settleReason,
         });
       }
-      await Promise.all([reloadInvoices(), reloadCustomers(), reloadPayments()]);
+      await Promise.all([reloadInvoices(), reloadCustomers(), reloadPayments(), reloadAllocations()]);
       // Reports the takings, not the shortfall — and only claims a profit when the cost of the
       // goods is actually known.
       const earned = settleOutcome
@@ -1104,7 +1104,7 @@ Save it anyway?`,
         // leaves the retry doing only the part that did not go through.
         setSettlingInvoice({ ...settlingInvoice, paid: round2(Number(settlingInvoice.paid) + settlePayNow) });
         setSettleReceived(0);
-        await Promise.all([reloadInvoices(), reloadCustomers(), reloadPayments()]);
+        await Promise.all([reloadInvoices(), reloadCustomers(), reloadPayments(), reloadAllocations()]);
         setSettleError(`₹${money(settlePayNow)} was recorded against ${settlingInvoice.id} and is safe — do not enter it again. Closing the remaining ₹${money(settleClosing)} did not go through: ${message}`);
       } else {
         setSettleError(message);
@@ -1147,7 +1147,7 @@ Save it anyway?`,
       // touched goes back to its prior paid amount/status and the customer balance is corrected
       // by the same total, before the payment itself is removed.
       await deleteCustomerPayment(activeCompany.id, deletePaymentCandidate.id);
-      await Promise.all([reloadInvoices(), reloadCustomers(), reloadPayments()]);
+      await Promise.all([reloadInvoices(), reloadCustomers(), reloadPayments(), reloadAllocations()]);
       setFeedback(`${deletePaymentCandidate.id} reversed — the invoices it was applied to are back to how they were.`);
       setDeletePaymentCandidate(null);
     } catch (error) {
@@ -1554,7 +1554,8 @@ Save it anyway?`,
 
       {activeTab === 'ledger' && (() => {
         const ledgerCustomer = customers.find((customer) => customer.id === ledgerCustomerId) ?? null;
-        const entries = ledgerCustomer ? buildCustomerLedger(ledgerCustomer.name, invoices, payments, paymentAllocations) : [];
+        const entries = ledgerCustomer ? buildCustomerLedger(ledgerCustomer.name, invoices, payments, paymentAllocations, salesReturns) : [];
+        const incomplete = allocationError || paymentError || returnErrorLedger || ledgerInvoiceError;
         let running = 0;
 
         return (
@@ -1598,7 +1599,11 @@ Save it anyway?`,
                   </div>
                 </div>
 
-                {entries.length === 0 ? (
+                {incomplete ? <p role="alert">Ledger unavailable. Reload the records before checking dues.</p>
+                : invoicesLoading || paymentsLoading || allocationsLoading || returnsLoading ? <p>Loading ledger…</p>
+                : Math.abs(runningBalanceAfter(entries) - Number(ledgerCustomer.balance)) >= 0.009 ?
+                  <p role="alert">Ledger does not reconcile with the customer balance. Check opening balances and payments before collecting.</p>
+                : entries.length === 0 ? (
                   <div className="empty-state">
                     <p className="empty-state-title">No invoices or payments yet</p>
                     <p className="empty-state-desc">Nothing has been recorded for {ledgerCustomer.name} on this company.</p>
@@ -1606,23 +1611,29 @@ Save it anyway?`,
                 ) : (
                   <div className="table-wrap" style={{ borderLeft: 'none', borderRight: 'none', borderBottom: 'none', borderRadius: 0 }}>
                     <table className="erp-table">
-                      <thead><tr><th>Date</th><th>Entry</th><th className="text-right">Invoiced</th><th className="text-right">Received</th><th className="text-right">Balance</th><th></th></tr></thead>
+                      <thead><tr><th>Date</th><th>Entry</th><th className="text-right">Billed / refunded</th><th className="text-right">Received / credited</th><th className="text-right">Balance</th><th></th></tr></thead>
                       <tbody>
                         {entries.map((entry) => {
+                          running = round2(running + ledgerMovement(entry));
+                          if (entry.kind === 'adjustment') return (
+                            <tr key={entry.sortKey}><td>{entry.date}</td><td>{entry.label}</td>
+                              <td className="text-right">{entry.refunded ? '₹' + money(entry.refunded) : '—'}</td>
+                              <td className="text-right">₹{money(entry.credit)}</td>
+                              <td className="text-right">₹{money(running)}</td><td /></tr>
+                          );
                           if (entry.kind === 'invoice') {
-                            running += Number(entry.invoice.total);
                             return (
                               <tr key={`inv-${entry.invoice.id}`}>
                                 <td>{entry.date}</td>
                                 <td><button type="button" className="text-brand font-semibold" style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }} onClick={() => setViewingInvoice(entry.invoice)}>{entry.invoice.id}</button></td>
-                                <td className="text-right">₹{money(entry.invoice.total)}</td>
-                                <td className="text-right text-muted">—</td>
+                                <td className="text-right">₹{money(entry.billed)}</td>
+                                <td className="text-right text-muted">{entry.direct ? '₹' + money(entry.direct) : '—'}</td>
                                 <td className="text-right">₹{money(running)}</td>
                                 <td></td>
                               </tr>
                             );
                           }
-                          running -= Number(entry.payment.amount);
+
                           return (
                             <tr key={`pay-${entry.payment.id}`}>
                               <td>{entry.date}</td>
@@ -1960,6 +1971,7 @@ Save it anyway?`,
           onClose={() => setShowPaymentModal(false)}
           onRecorded={(result) => {
             setShowPaymentModal(false);
+            void Promise.all([reloadPayments(), reloadInvoices(), reloadCustomers(), reloadAllocations()]);
             setFeedback(`₹${result.appliedTotal.toLocaleString('en-IN')} received from ${result.customerName} (${result.paymentId}).`);
             finishEntry();
           }}

@@ -51,7 +51,7 @@ export type ProfitItem = {
   discount_percent?: number | string | null;
   discount_amount?: number | string | null;
 };
-export type ProfitReturnItem = { invoice_item_id: string; qty: number | string };
+export type ProfitReturnItem = { condition?: string; invoice_item_id: string; qty: number | string };
 export type ProfitConsumption = { invoice_item_id: string; layer_id: string | null; qty: number | string; unit_cost: number | string };
 export type ProfitPart = { id: string; part_number?: string | null; name: string; category?: string | null; brand?: string | null; cost_price?: number | string | null };
 /** Which supplier a stock batch came from (its purchase order's supplier), by batch id. */
@@ -99,6 +99,10 @@ export function profitLines(input: {
     list.push(item);
     itemsByInvoice.set(item.invoice_id, list);
   }
+  const restocked = new Map<string, number>();
+  for (const back of input.returnItems) if (back.condition !== 'damaged') {
+    restocked.set(back.invoice_item_id, (restocked.get(back.invoice_item_id) ?? 0) + num(back.qty));
+  }
   const returnedQty = new Map<string, number>();
   for (const back of input.returnItems) returnedQty.set(back.invoice_item_id, (returnedQty.get(back.invoice_item_id) ?? 0) + num(back.qty));
   const drawsByItem = new Map<string, ProfitConsumption[]>();
@@ -134,6 +138,11 @@ export function profitLines(input: {
       const sales = keptLineTotal * toTaxable;
 
       const draws = drawsByItem.get(item.id) ?? [];
+      let expected = num(item.qty) - (restocked.get(item.id) ?? 0);
+      const units = draws.reduce((s, d) => s + num(d.qty), 0);
+      // Legacy entries omitted condition. Retained draws indicate damaged returns.
+      if (units > expected && units <= num(item.qty) && input.returnItems.some(r =>
+        r.invoice_item_id === item.id && r.condition == null)) expected = units;
       let cost: number | null;
       const bySupplier = new Map<string, { qty: number; cost: number }>();
       if (draws.length > 0) {
@@ -147,7 +156,7 @@ export function profitLines(input: {
           entry.cost += drawCost;
           bySupplier.set(supplier, entry);
         }
-      } else if (item.product_id && keptQty <= 0) {
+      } else if (item.product_id && expected <= 0) {
         // Everything came back in resellable condition: the draws were undone, nothing was lost.
         cost = 0;
       } else {
@@ -158,10 +167,13 @@ export function profitLines(input: {
       // Drawn from batches that cost ₹0: the cost was never entered, so this is not pure profit.
       // The part's cost price today stands in when there is one; otherwise the cost is unknown.
       let estimated = false;
-      if (cost === 0 && draws.length > 0 && keptQty > 0) {
+      if (draws.length > 0 && (Math.abs(units - expected) > 0.000001 ||
+        (cost && draws.some(d => num(d.unit_cost) <= 0)))) {
+        cost = null;
+      } else if (cost === 0 && draws.length > 0 && expected > 0) {
         const today = num(part?.cost_price);
         if (today > 0) {
-          cost = keptQty * today;
+          cost = expected * today;
           estimated = true;
           for (const entry of bySupplier.values()) entry.cost = entry.qty * today;
         } else {

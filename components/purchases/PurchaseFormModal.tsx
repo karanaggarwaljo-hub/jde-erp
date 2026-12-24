@@ -37,6 +37,10 @@ export type PurchaseFormModalProps = {
   supplierName: string;
   setSupplierName: (value: string) => void;
   supplierOptions: string[];
+  billDate: string;
+  setBillDate: (value: string) => void;
+  taxIncluded: string;
+  setTaxIncluded: (value: string) => void;
   purchaseDate: string;
   setPurchaseDate: (value: string) => void;
   /** The supplier's own number for this bill. Blank is allowed — plenty of small bills carry none —
@@ -66,7 +70,7 @@ export type PurchaseFormModalProps = {
 export default function PurchaseFormModal(props: PurchaseFormModalProps) {
   const {
     supplierName, setSupplierName, supplierOptions, purchaseDate, setPurchaseDate,
-    supplierInvoiceNo, setSupplierInvoiceNo,
+    supplierInvoiceNo, setSupplierInvoiceNo, billDate, setBillDate, taxIncluded, setTaxIncluded,
     partOptions, lines, setLines, updateLine,
     paymentStatus, setPaymentStatus, amountPaid, setAmountPaid, moneySlot, total, paidAmount, lastPaid,
     purchaseError, savingPurchase, setShowPurchaseModal, recordPurchase,
@@ -118,6 +122,10 @@ export default function PurchaseFormModal(props: PurchaseFormModalProps) {
             <div className="form-group">
               <label className="form-label" htmlFor="purchase-date">Date</label>
               <input id="purchase-date" type="date" className="form-input" value={purchaseDate} onChange={(event) => setPurchaseDate(event.target.value)} />
+              <label className="form-label" htmlFor="source-date">Supplier bill date</label>
+              <input id="source-date" type="date" className="form-input" value={billDate} onChange={e => setBillDate(e.target.value)} />
+              <label className="form-label" htmlFor="bill-gst">GST already included in total (₹)</label>
+              <input id="bill-gst" type="number" min="0" step=".01" max={total} className="form-input" placeholder="Leave blank if unknown" value={taxIncluded} onChange={e => setTaxIncluded(e.target.value)} />
             </div>
             <div className="form-group">
               <label className="form-label" htmlFor="purchase-bill-no">Supplier&apos;s bill number</label>

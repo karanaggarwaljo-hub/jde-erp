@@ -1,4 +1,4 @@
-import { dbErrorMessage, isBusinessRuleError, savePurchase, setPurchaseGst } from '@/lib/db';
+import { dbErrorMessage, isBusinessRuleError, savePurchase } from '@/lib/db';
 import { checkCompanyAccess } from '@/lib/auth/dal';
 import { money, recordAudit } from '@/lib/audit-log';
 import { recordMoney } from '@/lib/cash-book';
@@ -34,19 +34,9 @@ export async function POST(request: Request) {
       sourceFileHash: sourceFileHash ?? null,
       supplierInvoiceNo: typeof supplierInvoiceNo === 'string' ? supplierInvoiceNo.trim().slice(0, 60) : null,
       supplierInvoiceDate: typeof supplierInvoiceDate === 'string' ? supplierInvoiceDate.trim().slice(0, 20) : null,
+      gstAmount: gstAmount ?? null,
+      gstRate: gstRate ?? null,
     });
-    // The GST on the bill, for the GST return (a scanned bill, lib/purchase-gst.ts). Not fatal: the
-    // purchase, its total and its stock are already saved, and the figure can be put right later.
-    const gst = Number(gstAmount);
-    if (po.id && Number.isFinite(gst) && gst > 0) {
-      const rate = gstRate === null || gstRate === undefined || !Number.isFinite(Number(gstRate)) ? null : Number(gstRate);
-      try {
-        await setPurchaseGst(companyId, String(po.id), rate, Math.round(gst * 100) / 100);
-        Object.assign(po, { gst_rate: rate, gst_amount: Math.round(gst * 100) / 100 });
-      } catch (error) {
-        console.error(`Recording the GST on ${String(po.id)} failed:`, error);
-      }
-    }
     await recordAudit({
       companyId, action: 'purchase.create', entity: 'purchase_orders', entityId: String(po.id ?? ''),
       summary: `Recorded purchase ${String(po.id ?? '')} from ${String(supplierName ?? '')} at ${money(Number(po.total ?? 0))}`,

@@ -18,18 +18,11 @@
 
 import { recordAudit, money as rupees } from './audit-log';
 import {
-  deleteCustomerPayment,
-  deleteMoneyEntry,
+  changeCheque,
   getCheque,
   getChequeForSource,
-  getMoneyEntry,
   getMoneySourceRow,
   insertCheque,
-  reverseSupplierPayment,
-  setMoneyFields,
-  unpayInvoice,
-  unpayPurchase,
-  updateCheque,
   type MoneySourceTable,
 } from './db';
 import { shopDay } from './logbook';
@@ -78,45 +71,11 @@ export async function registerChequeFor(companyId: string, by: string, table: Mo
   }
 }
 
-const SOURCE_STATUS: Record<ChequeStatus, 'pending' | 'cleared' | 'bounced'> = {
-  pending: 'pending', cleared: 'cleared', bounced: 'bounced', cancelled: 'bounced', returned: 'bounced',
-};
-
 export class ChequeError extends Error {
   constructor(message: string, readonly status = 400) {
     super(message);
     this.name = 'ChequeError';
   }
-}
-
-/** Undoes what a bounced or stopped cheque paid. Returns a sentence saying what was undone. */
-async function undoPayment(companyId: string, cheque: ChequeRow): Promise<string | null> {
-  if (cheque.reversed || cheque.purpose !== 'payment' || !cheque.source_table || !cheque.source_id) return null;
-  const id = cheque.source_id;
-  if (cheque.source_table === 'supplier_payments') {
-    const result = await reverseSupplierPayment(companyId, id);
-    return `Payment ${id} undone: ${rupees(Number(result.reversed_amount))} is owed to ${cheque.party} again.`;
-  }
-  if (cheque.source_table === 'payments_received') {
-    await deleteCustomerPayment(companyId, id);
-    return `Payment ${id} undone: ${rupees(Number(cheque.amount))} is owed by ${cheque.party} again.`;
-  }
-  if (cheque.source_table === 'money_entries') {
-    const entry = await getMoneyEntry(companyId, id);
-    if (!entry) return null;
-    const amount = Math.abs(Number(entry.amount) || 0);
-    if ((entry.kind === 'purchase_paid' || entry.kind === 'purchase_payment') && entry.source_id) {
-      const taken = await unpayPurchase(companyId, entry.source_id, amount);
-      await deleteMoneyEntry(companyId, id);
-      return `${rupees(taken)} taken off purchase ${entry.source_id}: it is owed to ${cheque.party} again.`;
-    }
-    if (entry.kind === 'sale_counter' && entry.source_id && Number(entry.amount) > 0) {
-      const taken = await unpayInvoice(companyId, entry.source_id, amount);
-      await deleteMoneyEntry(companyId, id);
-      return `${rupees(taken)} taken off bill ${entry.source_id}: it is owed by ${cheque.party} again.`;
-    }
-  }
-  return null;
 }
 
 /** Moves a cheque on in its life. `date` is when it happened (cleared on, bounced on…). */
@@ -130,27 +89,16 @@ export async function setChequeStatus(companyId: string, by: string, chequeId: s
   if (status === 'returned' && cheque.purpose !== 'security') throw new ChequeError('Only a security cheque is returned. A payment cheque clears, bounces or is stopped.');
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(date ?? '')) ? String(date) : shopDay(new Date());
 
-  // Bounced or stopped: the money never moved, so whatever it paid is undone first. If that
-  // fails, the cheque keeps its old state, so the screen and the accounts never disagree.
-  let undone: string | null = null;
-  if (status === 'bounced' || status === 'cancelled') undone = await undoPayment(companyId, cheque);
-
-  await updateCheque(companyId, cheque.id, { status, status_on: day, ...(undone ? { reversed: true } : {}) });
-  // The payment's own record carries the cheque's state too, while it still exists.
-  if (!undone && cheque.source_table && cheque.source_id) {
-    await setMoneyFields(companyId, cheque.source_table as MoneySourceTable, cheque.source_id, {
-      cheque_status: SOURCE_STATUS[status],
-      cleared_on: status === 'cleared' ? day : null,
-    }).catch((error) => console.error('Cheque register: updating the payment\'s cheque state failed:', error));
-  }
-
+  // The RPC locks the cheque and reverses the source and the register together.
+  const result = await changeCheque(companyId, cheque.id, status, day);
+  const { undone } = result;
   const label = { pending: 'marked not yet cleared', cleared: `cleared on ${day}`, bounced: 'bounced', cancelled: 'cancelled', returned: 'returned' }[status];
   await recordAudit({
     companyId, action: `cheque.${status}`, entity: 'cheques', entityId: cheque.id,
     summary: `Cheque ${cheque.cheque_no || '(no number)'} ${cheque.direction === 'out' ? 'to' : 'from'} ${cheque.party || 'someone'} for ${rupees(Number(cheque.amount))} ${label}${undone ? `. ${undone}` : ''}`,
     details: { cheque_no: cheque.cheque_no, amount: cheque.amount, source: cheque.source_id, by },
   });
-  return { cheque: { ...cheque, status, status_on: day, reversed: cheque.reversed || Boolean(undone) }, undone };
+  return result;
 }
 
 /** The register row for a payment, expense or entry, if it was paid by cheque. */

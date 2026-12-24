@@ -1,4 +1,5 @@
 'use client';
+import { purchaseDue } from '@/lib/purchase-balance';
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -16,7 +17,7 @@ import {
   PRESET_LABELS, daysInPeriod, filterToPeriod, financialYearLabel, formatPeriod, isAllTime,
   periodFor, previousPeriod, todayIso, type Period, type PeriodPreset,
 } from '@/lib/report-period';
-import { costOfSales, grossProfit, gstPosition, outputTaxSplit, type GstPosition, type OutputTaxSplit, type PeriodConsumption, type PeriodInvoiceItem } from '@/lib/period-accounts';
+import { periodWriteoffs, costOfSales, grossProfit, gstPosition, outputTaxSplit, type GstPosition, type OutputTaxSplit, type PeriodConsumption, type PeriodInvoiceItem } from '@/lib/period-accounts';
 import { isCountedSale, type Customer as SalesCustomer, type Invoice as SalesInvoice, type InvoiceItem as SalesInvoiceItem } from '@/lib/sales-types';
 import { invoicePrintDoc } from '@/lib/invoice-print-doc';
 import { type SalesReturnRow } from '@/lib/client-sales-returns';
@@ -234,7 +235,8 @@ export default function ReportsPage() {
   const profit = grossProfit(periodInvoices, cost);
   // Null when any line has no recorded cost: no figure at all beats a flattering one.
   const grossMargin = profit?.grossProfit ?? null;
-  const netResult = grossMargin === null ? null : grossMargin - totalExpenses;
+  const writeoffs = periodWriteoffs(salesInvoices, period);
+  const netResult = grossMargin === null ? null : grossMargin - totalExpenses - writeoffs;
 
   const allSalesRows = [...periodInvoices].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   const salesRows = showAllSales ? allSalesRows : allSalesRows.slice(0, SALES_ROWS_SHOWN);
@@ -267,6 +269,7 @@ export default function ReportsPage() {
   const stockRows = Array.from(stockByCategory.entries()).sort((a, b) => b[1].cost - a[1].cost);
   // Stock that went in with no cost or no sale price counts as ₹0 in those columns.
   const inStock = products.filter((p) => Number(p.current_stock || 0) > 0);
+  const missingNumbers = inStock.filter(p => !p.part_number?.trim());
   const inStockNoCost = inStock.filter((p) => stockValueFor(p) <= 0).length;
   const inStockNoPrice = inStock.filter((p) => !(Number(p.sale_price) > 0)).length;
   const totalStockUnits = products.reduce((t, p) => t + Number(p.current_stock || 0), 0);
@@ -308,7 +311,7 @@ export default function ReportsPage() {
     today
   );
   const payablesAging = agingFrom(
-    purchaseOrders.filter((po) => po.status === 'received').map((po) => ({ key: po.supplier, date: po.date, due: Number(po.total) - Number(po.paid) })),
+    purchaseOrders.filter((po) => po.status === 'received').map((po) => ({ key: po.supplier, date: po.date, due: purchaseDue(po) })),
     today
   );
   const totalReceivablesDue = AGE_BUCKETS.reduce((t, b) => t + receivablesAging.totals[b], 0);
@@ -342,7 +345,7 @@ export default function ReportsPage() {
   const priorCost = comparison ? costOfSales(priorInvoices, invoiceItems, consumptions, costToday) : null;
   const priorProfit = comparison && priorCost ? grossProfit(priorInvoices, priorCost) : null;
   const priorNetResult = priorProfit?.grossProfit !== undefined && priorProfit?.grossProfit !== null && priorExpenses !== null
-    ? priorProfit.grossProfit - priorExpenses
+    ? priorProfit.grossProfit - priorExpenses - (comparison ? periodWriteoffs(salesInvoices, comparison) : 0)
     : null;
 
   /** "+18% on the 30 days before" — or null when there is nothing honest to compare against. A
@@ -378,7 +381,7 @@ export default function ReportsPage() {
     pnl: {
       ...periodFacts,
       previous_period_revenue: priorRevenue,
-      total_revenue: totalRevenue, total_purchase_spend: totalPurchaseSpend, total_expenses: totalExpenses,
+      total_revenue: totalRevenue, total_purchase_spend: totalPurchaseSpend, total_expenses: totalExpenses, writeoffs,
       cost_of_goods_sold: cost.complete ? cost.cost : null,
       gross_profit: grossMargin, net_result: netResult,
       cost_is_incomplete: !cost.complete,
@@ -592,8 +595,9 @@ export default function ReportsPage() {
                 <td className="text-right">- ₹{totalExpenses.toLocaleString()}</td>
                 <td className="text-right text-muted">{pctOfRevenue(totalExpenses)}</td>
               </tr>
+              <tr><td>Customer balances written off</td><td className="text-right">- ₹{writeoffs.toLocaleString('en-IN')}</td><td className="text-right">{pctOfRevenue(writeoffs)}</td></tr>
               <tr>
-                <td><span className="flex flex-col"><strong>Net result</strong><small className="text-muted">After the cost of goods sold and operating expenses</small></span></td>
+                <td><span className="flex flex-col"><strong>Net result</strong><small className="text-muted">After stock costs, operating expenses and write-offs</small></span></td>
                 <td className="text-right">{netResult === null ? <span className="text-muted">Not known</span> : <strong className={netResult >= 0 ? 'text-success' : 'text-danger'} style={{ fontSize: '16px' }}>₹{netResult.toLocaleString()}</strong>}</td>
                 <td className="text-right font-semibold">{netResult === null ? '—' : pctOfRevenue(netResult)}</td>
               </tr>
@@ -710,6 +714,13 @@ export default function ReportsPage() {
               <td className="text-right font-semibold">₹{totalRetailValue.toLocaleString()}</td>
             </tr></tfoot>}
           </table>
+          <details style={{padding: '12px'}}>
+            <summary>Stock to check · {inStockNoCost} without cost · {missingNumbers.length} without primary number</summary>
+            <ul>{inStock.filter(p => stockValueFor(p) <= 0 || !p.part_number?.trim()).map(p =>
+              <li key={p.id}>{p.part_number || 'No primary number'} · {p.name} · Qty {p.current_stock}
+                {stockValueFor(p) <= 0 && ' · Check purchase cost'}</li>)}</ul>
+            <Link href="/inventory">Check the part in Inventory</Link>
+          </details>
           <div className="pager">
             <span className="pager-info">
               A snapshot of stock today, not tied to the period above.

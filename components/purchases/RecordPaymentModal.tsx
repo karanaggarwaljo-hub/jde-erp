@@ -13,6 +13,7 @@
  */
 
 import type { FormEvent, ReactNode } from 'react';
+import { purchaseDue } from '@/lib/purchase-balance';
 import { money } from '@/lib/money';
 import type { PurchaseOrder } from '@/lib/purchase-types';
 
@@ -47,11 +48,12 @@ export default function RecordPaymentModal(props: RecordPaymentModalProps) {
       <div className="flex justify-between items-center invoice-summary" style={{ marginBottom: '12px' }}>
         <div><span className="text-muted">Order total: </span><strong>₹{money(payingOrder.total)}</strong></div>
         <div><span className="text-muted">Already paid: </span><strong className="text-success">₹{money(payingOrder.paid)}</strong></div>
-        <div><span className="text-muted">Still owing: </span><strong className="text-danger">₹{money(Number(payingOrder.total) - Number(payingOrder.paid))}</strong></div>
+        {Number(payingOrder.return_credit) > 0 && <div>Supplier returns ₹{money(Number(payingOrder.return_credit))}</div>}
+        <div><span className="text-muted">Still owing: </span><strong className="text-danger">₹{money(purchaseDue(payingOrder))}</strong></div>
       </div>
       <div className="form-group">
         <label className="form-label" htmlFor="pay-amount">Amount Paid Now (₹)</label>
-        <input id="pay-amount" type="number" min="0.01" step="0.01" max={Number(payingOrder.total) - Number(payingOrder.paid)}
+        <input id="pay-amount" type="number" min="0.01" step="0.01" max={purchaseDue(payingOrder)}
           className="form-input" value={payAmount} disabled={savingPayment}
           onChange={(event) => setPayAmount(Number(event.target.value))} autoFocus />
       </div>

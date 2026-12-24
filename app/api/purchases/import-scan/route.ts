@@ -25,6 +25,8 @@ const SCAN_JSON_SCHEMA = {
     // The owner asked for these (December 2026): they fill in the supplier's details.
     supplier_phone: { ...NULLABLE_STRING, description: 'The supplier/vendor’s own phone or mobile number as printed in their letterhead or footer (Ph, Mob, Tel, Contact). The first one if several are printed. Not the buyer’s number. Null if none is printed.' },
     supplier_email: { ...NULLABLE_STRING, description: 'The supplier/vendor’s own email address as printed on the document. Not the buyer’s. Null if none is printed.' },
+    buyer_name: { ...NULLABLE_STRING, description: 'Buyer as printed in Bill To. Null if absent.' },
+    printed_gst: { anyOf: [{ type:'number' }, { type:'null' }], description: 'Total tax amount printed on the bill in rupees. Add the listed tax components once. Null if absent.' },
     po_date: { ...NULLABLE_STRING, description: 'Invoice or order date in YYYY-MM-DD format. Null if not present.' },
     // The supplier's own number for this bill. Without it, the same bill re-typed or photographed
     // again is unrecognisable as a duplicate — the file hash only catches the identical file.
@@ -66,7 +68,7 @@ const SCAN_JSON_SCHEMA = {
       },
     },
   },
-  required: ['supplier_name', 'supplier_gstin', 'supplier_phone', 'supplier_email', 'supplier_invoice_no', 'po_date', 'expected_delivery', 'bill_gst_percent', 'prices_include_gst', 'bill_total', 'bill_discount', 'other_charges', 'items'],
+  required: ['supplier_name', 'supplier_gstin', 'supplier_phone', 'supplier_email', 'supplier_invoice_no', 'buyer_name', 'printed_gst', 'po_date', 'expected_delivery', 'bill_gst_percent', 'prices_include_gst', 'bill_total', 'bill_discount', 'other_charges', 'items'],
 };
 
 const SYSTEM_PROMPT =

@@ -23,9 +23,9 @@ export type POLine = { description: string; quantity: number; unit_price: number
 
 export type Supplier = { id: string; company_id: string; name: string; balance: number; phone?: string | null; email?: string | null; gstin?: string | null };
 
-export type PurchaseOrder = { id: string; company_id: string; supplier: string; date: string; expected: string; items: number; total: number; paid: number; status: string; supplier_invoice_no?: string | null; supplier_invoice_date?: string | null };
+export type PurchaseOrder = { return_credit?: number; id: string; company_id: string; supplier: string; date: string; expected: string; items: number; total: number; paid: number; status: string; supplier_invoice_no?: string | null; supplier_invoice_date?: string | null };
 
-export type PoItem = { id: string; po_id: string; product_id: string | null; part_number: string; name: string; qty: number; unit_cost: number; line_total: number };
+export type PoItem = { supplier_unit_cost?: number | null; id: string; po_id: string; product_id: string | null; part_number: string; name: string; qty: number; unit_cost: number; line_total: number };
 
 /** A part as offered by the picker on this screen: what makes it findable, plus what the row
  *  shows once it is on the purchase. `price` is the cost, the rate that fills into a new line,
@@ -50,6 +50,10 @@ export type PartOption = {
  *  needs to show it, correct it and save it. `fileHash` is null for a spreadsheet, which is not
  *  checked for having been imported before; a scanned PDF or photo always carries one. */
 export type ImportPreview = {
+  buyerName?: string;
+  supplierDate?: string;
+  printedGst?: string;
+  adjustment?: string;
   fileName: string;
   lines: ImportedLine[];
   supplier: string;

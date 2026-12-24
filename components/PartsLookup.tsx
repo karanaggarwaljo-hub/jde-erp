@@ -110,11 +110,14 @@ export default function PartsLookup() {
   // Each result's part number (and every other number a Stock part answers to), to say whether you
   // already stock it.
   const inStock = useMemo(() => {
-    const byKey = new Map<string, Product>();
+    const byKey = new Map<string, Product[]>();
     for (const product of products) {
       for (const number of [product.part_number, product.oem_number, ...(product.other_numbers ?? [])]) {
         const key = partKey(number);
-        if (key.length >= 4 && !byKey.has(key)) byKey.set(key, product);
+        if (key.length < 4) continue;
+        const group = byKey.get(key) ?? [];
+        if (!group.some(row => row.id === product.id)) group.push(product);
+        byKey.set(key, group);
       }
     }
     return byKey;
@@ -345,7 +348,8 @@ export default function PartsLookup() {
           {view === 'boxes' ? (
             <div className="lookup-grid">
               {(result?.rows ?? []).map((part) => {
-                const stocked = inStock.get(partKey(part.part_number));
+                const matches = inStock.get(partKey(part.part_number)) ?? [];
+                const stocked = matches.length === 1 ? matches[0] : undefined;
                 const qty = stocked ? Number(stocked.current_stock) || 0 : 0;
                 return (
                   <div key={`${part.part_number}-${part.description}`} className={`lookup-card ${stocked && qty > 0 ? 'is-stocked' : ''}`}
@@ -381,10 +385,13 @@ export default function PartsLookup() {
                     </div>
                     <div className="lookup-card-foot">
                       <span>{[part.gst_percent === null ? '' : `GST ${Number(part.gst_percent)}%`, part.hsn_code ? `HSN ${part.hsn_code}` : ''].filter(Boolean).join(' · ')}</span>
-                      {stocked
+                      {matches.length > 1 ? <div>
+                          <strong>Check {matches.length} matching records</strong>
+                          {matches.map(row => <div key={row.id}>{row.part_number} · {row.name} · Qty {row.current_stock}</div>)}
+                        </div> : stocked
                         ? (qty > 0
                           ? <span className="badge badge-success" title={stocked.name}>{qty} in stock</span>
-                          : <span title={stocked.name}>In your list, 0 left</span>)
+                          : <span title={stocked.name}>{qty < 0 ? 'Short by ' + Math.abs(qty) : 'In your list, 0 left'}</span>)
                         : <span>Not stocked</span>}
                     </div>
                   </div>
@@ -402,7 +409,8 @@ export default function PartsLookup() {
               </thead>
               <tbody>
                 {(result?.rows ?? []).map((part) => {
-                  const stocked = inStock.get(partKey(part.part_number));
+                  const matches = inStock.get(partKey(part.part_number)) ?? [];
+                const stocked = matches.length === 1 ? matches[0] : undefined;
                   const qty = stocked ? Number(stocked.current_stock) || 0 : 0;
                   return (
                     <tr key={`${part.part_number}-${part.description}`} data-testid="lookup-row" data-fits={part.fits_3dx} data-type={part.part_type} data-machine={part.machine}>
@@ -423,10 +431,13 @@ export default function PartsLookup() {
                       <td className="text-right text-sm">{part.gst_percent === null ? '' : `${Number(part.gst_percent)}%`}</td>
                       <td className="text-sm text-muted">{part.hsn_code}</td>
                       <td className="text-sm">
-                        {stocked
+                        {matches.length > 1 ? <div>
+                          <strong>Check {matches.length} matching records</strong>
+                          {matches.map(row => <div key={row.id}>{row.part_number} · {row.name} · Qty {row.current_stock}</div>)}
+                        </div> : stocked
                           ? (qty > 0
                             ? <span className="badge badge-success" title={stocked.name}>{qty} in stock</span>
-                            : <span className="text-muted" title={stocked.name}>In your list, 0 left</span>)
+                            : <span className="text-muted" title={stocked.name}>{qty < 0 ? 'Short by ' + Math.abs(qty) : 'In your list, 0 left'}</span>)
                           : <span className="text-muted">Not stocked</span>}
                       </td>
                       <td>
