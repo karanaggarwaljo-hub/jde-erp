@@ -75,3 +75,22 @@ export function supplyTax(sellerGstin: string | null | undefined, buyerGstin: st
     localTaxColumn: ut ? 'UT Tax' : 'State Tax',
   };
 }
+
+/** A place of supply picked on a bill, with the customer on the bill when it was picked ('' for a
+ *  walk-in). See placeChoiceFor. */
+export type PlaceChoice = { code: string; forCustomer: string };
+export const NO_PLACE_CHOICE: PlaceChoice = { code: '', forCustomer: '' };
+
+/** The place picked on the bill, while the customer it was picked for is still on it; '' once the
+ *  customer has changed, so the place follows the new customer's GSTIN again (December 2026: a
+ *  Walk-in draft's Chandigarh stayed after it was changed to a customer from another state). */
+export function placeChoiceFor(choice: PlaceChoice, customer: string): string {
+  return choice.forCustomer === customer ? choice.code : '';
+}
+
+/** When the place of supply on a bill is not the state of the customer's GSTIN: the GSTIN's state, so
+ *  the bill can offer to use it. '' when they agree, or the customer has no GSTIN. */
+export function placeDiffersFromGstin(placeCode: string, buyerGstin: string | null | undefined): string {
+  const gstinState = stateCodeOfGstin(buyerGstin);
+  return gstinState && isStateCode(placeCode) && placeCode !== gstinState ? gstinState : '';
+}

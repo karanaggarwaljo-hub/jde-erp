@@ -2,6 +2,25 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-24 — Bills: the GST follows the customer's state
+
+You showed a bill for a Himachal Pradesh customer printing CGST + UTGST when it should be IGST.
+
+- **What went wrong:** the bill was first saved as a draft for Walk-in Customer. A walk-in has no
+  GSTIN, so the bill took the shop's own state, Chandigarh. When the customer was changed to one with
+  a Himachal Pradesh GSTIN (02…), the bill kept Chandigarh, so the tax was split as for a sale inside
+  Chandigarh.
+- **That bill is corrected:** its place of supply is now Himachal Pradesh (02), so it shows IGST @
+  18%. Its total is unchanged. Print it again for the corrected copy; the Google Drive copy updates
+  by itself.
+- **From now on:** changing the customer on a bill makes the place of supply follow the new
+  customer's GSTIN again. A state you pick by hand still counts while that customer stays on the
+  bill.
+- **A warning** now shows on the bill when the place of supply is not the state of the customer's
+  GSTIN ("…GSTIN is from Himachal Pradesh (02), but the place of supply is Chandigarh (04)…"), with a
+  button to use the GSTIN's state. It shows even when More options is folded.
+- Every other bill was checked: all match their customer's GSTIN state.
+
 ## 2026-12-22 — Customers: click a customer to see all their bills
 
 You asked for the same bills window on the Customers page.

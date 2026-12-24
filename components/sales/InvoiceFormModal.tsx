@@ -20,7 +20,7 @@
  * as a prop and the page owns them. The only state here is what belongs to the act of typing.
  */
 
-import { PLACE_OF_SUPPLY_OPTIONS } from '@/lib/gst-supply';
+import { GST_STATES, PLACE_OF_SUPPLY_OPTIONS, placeDiffersFromGstin } from '@/lib/gst-supply';
 import { INVOICE_NUMBER_MAX } from '@/lib/invoice-number';
 import GstinCheck from '@/components/GstinCheck';
 import { checkGstin, cleanGstin, gstStatusWarning } from '@/lib/gstin';
@@ -138,6 +138,8 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
   } = props;
   // Settings → Companies can switch customers' GST status off; then there is nothing to warn about.
   const gstWarning = tracksGstStatus ? gstStatusWarning(selectedCustomer) : null;
+  // The customer's GSTIN state when the bill's place of supply is another state; '' otherwise.
+  const placeMismatch = placeDiffersFromGstin(placeOfSupplyCode, selectedCustomer?.gstin);
 
   const {
     grossSubtotal, itemDiscountTotal, subtotal, discountAmount,
@@ -503,6 +505,22 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
                   and the dispatch details printed beside the bill number. Most counter sales
                   change none of them, so they wait here; a bill that already uses one opens with
                   them showing. */}
+              {/* A customer with a GSTIN from another state is normally billed IGST: say so, outside the
+                  fold below, when the place of supply is not their GSTIN's state. It can still be
+                  right (goods handed over at the counter), so it is a note with a fix, not a block. */}
+              {placeMismatch && (
+                <div className="alert alert-warning" role="status" data-testid="place-of-supply-warning">
+                  <div>
+                    <AlertTriangle size={13} aria-hidden="true" /> {selectedCustomer?.name}&apos;s GSTIN is from {GST_STATES[placeMismatch]} ({placeMismatch}),
+                    but the place of supply is {GST_STATES[placeOfSupplyCode]} ({placeOfSupplyCode}){supplyKind === 'intra' ? `, so this bill charges CGST + ${localTax} instead of IGST` : ''}.
+                    <div style={{ marginTop: 6 }}>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPlaceOfSupplyChoice(placeMismatch)}>
+                        Use {GST_STATES[placeMismatch]} ({placeMismatch})
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
               <details className="card bill-more" open={moreOpenAtStart || undefined}>
                 <summary>
                   More options
