@@ -44,7 +44,7 @@ const allocations: LedgerAllocation[] = [
 const entries = buildCustomerLedger('Sharma Motors', invoices, payments, allocations);
 
 check('every entry belongs to the right customer', entries.length, 4);
-check('chronological order: three invoices then the payment', entries.map((e) => (e.kind === 'invoice' ? e.invoice.id : e.payment.id)), ['INV-1001', 'INV-1002', 'INV-1003', 'RCPT-1001']);
+check('chronological order: three invoices then the payment', entries.map((e) => (e.kind === 'invoice' ? e.invoice.id : e.kind === 'payment' ? e.payment.id : e.label)), ['INV-1001', 'INV-1002', 'INV-1003', 'RCPT-1001']);
 check('the payment records which invoices it covered', entries[3].kind === 'payment' ? entries[3].appliedTo.map((a) => a.invoiceId) : null, ['INV-1001', 'INV-1002', 'INV-1003']);
 check('running balance after all four entries', runningBalanceAfter(entries), 1000 + 1500 + 800 - 2800);
 check('a different customer\'s invoice never appears here', entries.some((e) => e.kind === 'invoice' && e.invoice.id === 'INV-1004'), false);

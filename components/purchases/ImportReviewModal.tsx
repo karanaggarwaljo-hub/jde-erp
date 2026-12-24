@@ -95,7 +95,7 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
   const costed = withGstCosts(importPreview.lines, gst);
   const setBillAmount = (field: 'discount' | 'charges' | 'separateFreight', value: string) =>
     setImportPreview({ ...importPreview, gst: { ...gst, [field]: Math.max(0, Number(value) || 0) } });
-  const totalCheck = billTotalCheck(gstTotals.total, importPreview.billTotal);
+  const totalCheck = billTotalCheck(importedPreviewTotal, importPreview.billTotal);
   const rateChoices = (current: number) => (GST_RATES as readonly number[]).includes(current) ? [...GST_RATES] : [...GST_RATES, current].sort((a, b) => a - b);
   const rateLabel = (rate: number) => (rate === 0 ? 'No GST' : `${rate}%`);
   const pickerFor = (index: number) => picking === index ? (
@@ -187,6 +187,21 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
         </small>
       </div>
 
+      <div className="form-grid-2">
+        <label className="form-group">Supplier bill date
+          <input type="date" className="form-input" value={importPreview.supplierDate ?? ''} onChange={e => setImportPreview({...importPreview,supplierDate:e.target.value})} />
+        </label>
+        <label className="form-group">Printed GST (₹)
+          <input type="number" step=".01" min="0" placeholder={String(gstTotals.gst)} className="form-input" value={importPreview.printedGst ?? ''} onChange={e => setImportPreview({...importPreview,printedGst:e.target.value})} />
+        </label>
+        <label className="form-group">Bill rounding adjustment (₹)
+          <input type="number" step=".01" min="-2" max="2" className="form-input" value={importPreview.adjustment ?? ''} onChange={e => setImportPreview({...importPreview,adjustment:e.target.value})} />
+        </label>
+        <label className="form-group">Printed total (₹)
+          <input type="number" step=".01" min="0" className="form-input" value={importPreview.billTotal ?? ''} onChange={e => setImportPreview({...importPreview,billTotal:e.target.value ? Number(e.target.value) : null})} />
+        </label>
+      </div>
+      <small>Check the supplier date and printed amounts. Blank GST uses the calculated figure. A blank date uses the entry date for reminders.</small>
       {/* GST, so a part's cost and the purchase total include the GST paid (the owner's choice).
           Read off the bill by the scan; a wrong rate here is the usual reason a total differs. */}
       <div className="form-grid-2">
@@ -447,8 +462,8 @@ export default function ImportReviewModal(props: ImportReviewModalProps) {
         {/* The total worked out here against the one printed on the bill. A difference is almost
             always a wrong GST rate, or a discount, freight or round-off on the bill. */}
         {totalCheck && (
-          <div className={totalCheck.matches ? 'text-success' : 'text-warning'} style={{ fontSize: '12.5px', padding: '6px 12px' }} role="status">
-            {totalCheck.matches
+          <div className={totalCheck.difference === 0 ? 'text-success' : 'text-warning'} style={{ fontSize: '12.5px', padding: '6px 12px' }} role="status">
+            {totalCheck.difference === 0
               ? `✓ Matches the bill's total of ₹${money(importPreview.billTotal ?? 0)}.`
               : `The bill's total is ₹${money(importPreview.billTotal ?? 0)}, ₹${money(Math.abs(totalCheck.difference))} ${totalCheck.difference > 0 ? 'more' : 'less'} than this. Check each item's Disc %, the discount on the whole bill, freight, and the GST rate.`}
           </div>

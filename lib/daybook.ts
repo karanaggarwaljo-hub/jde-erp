@@ -94,8 +94,8 @@ export type DayBookReceipt = { id: string; customer: string; date: string; amoun
 export type DayBookPurchase = { id: string; supplier: string; date: string; total: unknown; paid: unknown; status: string };
 export type DayBookSupplierAllocation = { po_id: string; amount: unknown };
 export type DayBookSupplierPayment = { id: string; supplier: string; date: string; amount: unknown; note: string | null; reference: string | null };
-export type DayBookExpense = { id: string; category: string; description: string; amount: unknown; date: string; mode: string | null };
-export type DayBookSalesReturn = { id: string; invoice_id: string; credit_total: unknown; refund_or_credit_amount: unknown; reason: string | null; created_at: string };
+export type DayBookExpense = { cheque_status?: string | null; id: string; category: string; description: string; amount: unknown; date: string; mode: string | null };
+export type DayBookSalesReturn = { refund_bounced?: boolean; id: string; invoice_id: string; credit_total: unknown; refund_or_credit_amount: unknown; reason: string | null; created_at: string };
 export type DayBookPurchaseReturn = { id: string; purchase_order_id: string; supplier: string; total: unknown; note: string | null; created_at: string };
 export type DayBookSettlement = { id: string; invoice_id: string; customer: string; date: string; amount: unknown; reason: string | null };
 
@@ -131,12 +131,13 @@ export function buildDayBook(sources: DayBookSources): DayBookEntry[] {
   const allocatedToInvoice = sumBy(sources.paymentAllocations, (row) => row.invoice_id, (row) => num(row.amount));
   const allocatedToPurchase = sumBy(sources.supplierPaymentAllocations, (row) => row.po_id, (row) => num(row.amount));
 
+  const refundedByInvoice = sumBy(sources.salesReturns, row => row.invoice_id, row => num(row.refund_or_credit_amount));
   for (const invoice of sources.invoices) {
     // Parked drafts and cancelled bills moved no goods and no money.
     if (invoice.status === DRAFT_STATUS || invoice.status === 'cancelled') continue;
     const paid = num(invoice.paid);
     // Only what was taken at the counter. Anything allocated since is a receipt on its own day.
-    const atCounter = Math.max(0, round2(paid - (allocatedToInvoice.get(invoice.id) ?? 0)));
+    const atCounter = Math.max(0, round2(paid + (refundedByInvoice.get(invoice.id) ?? 0) - (allocatedToInvoice.get(invoice.id) ?? 0)));
     const total = num(invoice.total);
     entries.push({
       id: invoice.id,
@@ -222,8 +223,8 @@ export function buildDayBook(sources: DayBookSources): DayBookEntry[] {
       detail: expense.description?.trim() || expense.category,
       value: amount,
       cashIn: 0,
-      // An expense is recorded when it is paid, so it is always money out on its own date.
-      cashOut: amount,
+      // A bounced cheque leaves the expense outstanding.
+      cashOut: expense.cheque_status === 'bounced' ? 0 : amount,
       href: null,
     });
   }
@@ -232,14 +233,14 @@ export function buildDayBook(sources: DayBookSources): DayBookEntry[] {
     // credit_total is what the note is worth; refund_or_credit_amount is what left the till, which
     // is zero when it was taken off the customer's account instead of handed back in cash.
     const value = round2(num(credit.credit_total));
-    const refunded = round2(num(credit.refund_or_credit_amount));
+    const refunded = credit.refund_bounced ? 0 : round2(num(credit.refund_or_credit_amount));
     entries.push({
       id: credit.id,
       date: istDate(credit.created_at),
       kind: 'sales-return',
       reference: credit.id,
       party: credit.invoice_id,
-      detail: credit.reason?.trim() || `Goods back against ${credit.invoice_id}`,
+      detail: credit.refund_bounced ? 'Refund cheque failed · check amount still owed' : credit.reason?.trim() || `Goods back against ${credit.invoice_id}`,
       value,
       cashIn: 0,
       cashOut: refunded,

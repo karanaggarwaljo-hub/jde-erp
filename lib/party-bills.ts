@@ -10,10 +10,12 @@
  * bill owes nothing and an amount let go at settlement is not owed either.
  */
 
+import { purchaseDue } from './purchase-balance';
 import { round2 } from '@/lib/money';
 import { invoiceBalanceDue, invoiceWrittenOff } from '@/lib/invoice-balance';
 
 export type SupplierPurchase = {
+  return_credit?: number;
   id: string;
   supplier: string;
   date: string;
@@ -84,7 +86,7 @@ export function supplierBills(purchases: readonly SupplierPurchase[], supplierNa
       const total = round2(num(purchase.total));
       const paid = round2(num(purchase.paid));
       const received = purchase.status === 'received';
-      const due = received ? Math.max(0, round2(total - paid)) : 0;
+      const due = purchaseDue(purchase);
       const state: BillState = !received ? 'not_received' : due <= 0.009 ? 'paid' : paid > 0 ? 'part' : 'unpaid';
       return {
         id: purchase.id,

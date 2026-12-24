@@ -1,4 +1,5 @@
 'use client';
+import { purchaseDue } from '@/lib/purchase-balance';
 
 import { Fragment, FormEvent, useMemo, useState } from 'react';
 import GstinCheck from '@/components/GstinCheck';
@@ -79,7 +80,7 @@ export default function SuppliersPage() {
 
   function overdueContext(supplierName: string): string {
     const overdue = purchaseOrders
-      .filter((po) => po.supplier === supplierName && po.status === 'received' && Number(po.total) > Number(po.paid))
+      .filter((po) => po.supplier === supplierName && purchaseDue(po) > 0)
       .sort((a, b) => a.date.localeCompare(b.date));
     if (overdue.length === 0) return '';
     return `${overdue.length} unpaid purchase order${overdue.length > 1 ? 's' : ''}, oldest ${overdue[0].id} dated ${overdue[0].date}.`;
@@ -148,7 +149,7 @@ export default function SuppliersPage() {
   const unpaidOrderCount = useMemo(() => {
     const counts = new Map<string, number>();
     for (const po of purchaseOrders) {
-      if (po.status === 'received' && Number(po.total) > Number(po.paid)) counts.set(po.supplier, (counts.get(po.supplier) ?? 0) + 1);
+      if (purchaseDue(po) > 0) counts.set(po.supplier, (counts.get(po.supplier) ?? 0) + 1);
     }
     return counts;
   }, [purchaseOrders]);

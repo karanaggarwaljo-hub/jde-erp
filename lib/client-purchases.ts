@@ -1,4 +1,5 @@
 export type PurchaseItemInput = {
+  supplier_unit_cost?: number;
   product_id: string | null;
   part_number: string;
   name: string;
@@ -71,7 +72,7 @@ export function savePurchase(input: SavePurchaseInput) {
 /** Records a payment against one purchase order. The order's paid amount and the supplier's
  *  outstanding balance are updated together in a single database transaction; how much is still
  *  owing is decided there, not here. */
-export function recordPurchasePayment(input: { companyId: string; poId: string; amount: number; money?: import('./money-book').MoneyChoice | null }) {
+export function recordPurchasePayment(input: { reference: string; companyId: string; poId: string; amount: number; money?: import('./money-book').MoneyChoice | null }) {
   return postJson<Record<string, unknown>>('/api/purchases/pay', input);
 }
 
