@@ -72,7 +72,7 @@ import {
   type Quotation,
 } from '@/lib/sales-types';
 import { EMPTY_DISPATCH, dispatchOf, type InvoiceDispatch } from '@/lib/invoice-dispatch';
-import { supplyTax } from '@/lib/gst-supply';
+import { NO_PLACE_CHOICE, placeChoiceFor, supplyTax, type PlaceChoice } from '@/lib/gst-supply';
 import { jobReference, labourLineName, readJobLink, type JobCard } from '@/lib/job-cards';
 import { useRouter } from 'next/navigation';
 import { shopDay } from '@/lib/logbook';
@@ -262,8 +262,13 @@ export default function SalesPage() {
   const [lines, setLines] = useState<InvoiceLine[]>([]);
   const [discountPercent, setDiscountPercent] = useState(0);
   const [gstPercent, setGstPercent] = useState(18);
-  // The place of supply picked on the bill; '' follows the customer's GSTIN, else the shop's state.
-  const [placeOfSupplyChoice, setPlaceOfSupplyChoice] = useState('');
+  // The place of supply picked on the bill, and the customer on the bill when it was picked (a saved
+  // bill's place counts as picked for its saved customer). It counts only while that customer stays
+  // on the bill: once the customer changes, the place follows the new customer's GSTIN again, else
+  // the shop's state. A bill first saved as a Walk-in draft (December 2026) stored the shop's state;
+  // changing it to a customer from another state kept Chandigarh, and it came out CGST + UTGST
+  // instead of IGST.
+  const [placeChoice, setPlaceChoice] = useState<PlaceChoice>(NO_PLACE_CHOICE);
   const [dispatch, setDispatch] = useState<InvoiceDispatch>(EMPTY_DISPATCH);
   // Whether the rates typed on the lines are before GST (tax added on top) or already include it
   // (tax carved out of them). Only ever changes how the same typed numbers are read.
@@ -334,6 +339,8 @@ export default function SalesPage() {
   };
 
   const selectedCustomer = customers.find((c) => c.name === customer);
+  const placeOfSupplyChoice = placeChoiceFor(placeChoice, customer);
+  const setPlaceOfSupplyChoice = (code: string) => setPlaceChoice({ code, forCustomer: customer });
 
   // What this customer was actually charged for each part last time, which is the question being
   // asked whenever a rate is set at the counter. Built from invoices already loaded for the list,
@@ -448,7 +455,7 @@ export default function SalesPage() {
     setDiscountPercent(0);
     setGstPercent(18);
     setGstInclusive(false);
-    setPlaceOfSupplyChoice('');
+    setPlaceChoice(NO_PLACE_CHOICE);
     setDispatch(EMPTY_DISPATCH);
     setInvoiceDate(todayIso());
     setInvoiceNumber('');
@@ -470,7 +477,7 @@ export default function SalesPage() {
     // Older invoices have no stored rate at all, so 18 stays the fallback for those only.
     setGstPercent(invoice.gst_percent == null ? 18 : Number(invoice.gst_percent));
     setGstInclusive(invoice.gst_mode === 'inclusive');
-    setPlaceOfSupplyChoice(invoice.place_of_supply ?? '');
+    setPlaceChoice({ code: invoice.place_of_supply ?? '', forCustomer: invoice.customer === WALK_IN_CUSTOMER ? '' : invoice.customer });
     setDispatch(dispatchOf(invoice));
     setLines(items.map((item) => ({ part: savedLineLabel(item, productsById), qty: Number(item.qty), price: Number(item.unit_price), discount: Number(item.discount_percent ?? 0), custom: !item.product_id })));
     const paid = Number(invoice.paid);
