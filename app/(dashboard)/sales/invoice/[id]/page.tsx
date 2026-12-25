@@ -7,6 +7,9 @@ import { ArrowLeft, FileDown, Printer } from 'lucide-react';
 import { useCompany } from '@/components/CompanyProvider';
 import TallyInvoiceSheet from '@/components/sales/TallyInvoiceSheet';
 import EwayBillPanel from '@/components/sales/EwayBillPanel';
+import WhatsAppBillDialog from '@/components/sales/WhatsAppBillDialog';
+import WhatsAppIcon from '@/components/WhatsAppIcon';
+import { shareBlockedReason } from '@/lib/bill-share';
 import { useCompanyTable } from '@/lib/useCompanyTable';
 import { type Customer, type Invoice, type InvoiceItem } from '@/lib/sales-types';
 import { type SalesReturnRow } from '@/lib/client-sales-returns';
@@ -34,10 +37,11 @@ export default function SalesInvoicePrintPage() {
   const { activeCompany } = useCompany();
   const { rows: invoices, loading: invoicesLoading, reload: reloadInvoices } = useCompanyTable<Invoice>('invoices');
   const { rows: invoiceItems, loading: itemsLoading } = useCompanyTable<InvoiceItem>('invoice_items');
-  const { rows: customers } = useCompanyTable<Customer>('customers');
+  const { rows: customers, update: updateCustomer } = useCompanyTable<Customer>('customers');
   const { rows: salesReturns } = useCompanyTable<SalesReturnRow>('sales_returns');
   const { rows: parts } = useCompanyTable<PartHsn>('products');
   const [officeCopy, setOfficeCopy] = useState(true);
+  const [sendingOnWhatsApp, setSendingOnWhatsApp] = useState(false);
 
   useEffect(() => {
     try {
@@ -91,11 +95,26 @@ export default function SalesInvoicePrintPage() {
               <FileDown size={14} /> Saved PDF
             </a>
           )}
+          {activeCompany && !shareBlockedReason(invoice) && (
+            <button type="button" className="btn btn-whatsapp btn-sm" onClick={() => setSendingOnWhatsApp(true)}>
+              <WhatsAppIcon size={14} /> Send on WhatsApp
+            </button>
+          )}
           <button type="button" className="btn btn-primary btn-sm" onClick={() => window.print()}>
             <Printer size={14} /> {officeCopy ? 'Print both copies' : 'Print'}
           </button>
         </div>
       </div>
+      {sendingOnWhatsApp && activeCompany && (
+        <WhatsAppBillDialog
+          companyId={activeCompany.id}
+          shop={{ name: activeCompany.name, phone: (activeCompany as TallyCompany | null)?.contact_phone }}
+          bill={invoice}
+          customer={customer}
+          onSavePhone={(customerId, phone) => updateCustomer(customerId, { phone })}
+          onClose={() => setSendingOnWhatsApp(false)}
+        />
+      )}
       {activeCompany && (
         <EwayBillPanel
           key={`${invoice.id}:${invoice.eway_bill_no ?? ''}`}

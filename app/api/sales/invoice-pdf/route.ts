@@ -11,13 +11,15 @@ export const dynamic = 'force-dynamic';
  *
  * Brought up to date before it is served: if the invoice changed since its PDF was saved (a
  * payment, an edit, a write-off), it is redrawn and saved again first, so what opens is always
- * what the invoice says now. `?info=1` answers with the saved file's size and date instead.
+ * what the invoice says now. `?info=1` answers with the saved file's size and date instead;
+ * `?for=whatsapp` is the same PDF, logged as fetched to send on WhatsApp.
  */
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const companyId = params.get('companyId') ?? '';
   const invoiceId = params.get('invoiceId') ?? '';
   const infoOnly = params.get('info') === '1';
+  const forWhatsApp = params.get('for') === 'whatsapp';
   if (!companyId || !invoiceId) {
     return Response.json({ error: 'companyId and invoiceId are required.' }, { status: 400 });
   }
@@ -29,8 +31,8 @@ export async function GET(request: Request) {
     if (!pdf) return Response.json({ error: 'That invoice is not in this company.' }, { status: 404 });
     if (infoOnly) return Response.json({ size_bytes: pdf.sizeBytes, saved_at: pdf.savedAt });
     await recordAudit({
-      companyId, action: 'invoice_pdf.open', entity: 'invoices', entityId: invoiceId,
-      summary: `Opened the PDF of ${invoiceId}`,
+      companyId, action: forWhatsApp ? 'invoice_pdf.whatsapp' : 'invoice_pdf.open', entity: 'invoices', entityId: invoiceId,
+      summary: forWhatsApp ? `Got the PDF of ${invoiceId} ready to send on WhatsApp` : `Opened the PDF of ${invoiceId}`,
     });
 
     const bytes = pdf.bytes ?? new Uint8Array();
