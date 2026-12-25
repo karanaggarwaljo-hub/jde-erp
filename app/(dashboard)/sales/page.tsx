@@ -1768,8 +1768,8 @@ Save it anyway?`,
         <WhatsAppBillDialog
           key={whatsappInvoice.id}
           companyId={activeCompany.id}
-          shop={{ name: activeCompany.name, phone: activeCompany.contact_phone }}
-          bill={whatsappInvoice}
+          shopName={activeCompany.name}
+          billId={whatsappInvoice.id}
           customer={customers.find((c) => c.name === whatsappInvoice.customer)}
           onSavePhone={(customerId, phone) => updateCustomer(customerId, { phone })}
           onClose={() => setWhatsappInvoice(null)}

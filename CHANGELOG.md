@@ -2,6 +2,15 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-25 — Bills: only the PDF goes to WhatsApp
+
+You said you do not want the message, only the PDF.
+
+- **The message is gone.** The WhatsApp button now sends the bill's PDF and nothing else.
+- **One press:** the green icon opens the share list by itself. Choose WhatsApp, then the customer.
+- If WhatsApp is not in that list, press **WhatsApp is not in the list?** to download the PDF. With the
+  customer's mobile number typed, their chat opens too, empty, for the PDF to be attached.
+
 ## 2026-12-25 — Bills: send a bill on WhatsApp
 
 You asked for an icon to share a bill from the ERP straight to WhatsApp.

@@ -2925,4 +2925,6 @@ a.chip { display: inline-block; text-decoration: none; }
 .whatsapp-green { color: #0b7a4b; display: inline-flex; }
 .btn-whatsapp { background: #0b7a4b; border-color: #0b7a4b; color: #fff; justify-content: center; }
 .btn-whatsapp:hover:not(:disabled) { background: #096640; border-color: #096640; color: #fff; }
-.whatsapp-chat { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line, var(--border-subtle)); padding-top: 16px; }
+.whatsapp-by-hand { border-top: 1px solid var(--line, var(--border-subtle)); padding-top: 14px; }
+.whatsapp-by-hand summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+.whatsapp-by-hand[open] summary { margin-bottom: 12px; }
