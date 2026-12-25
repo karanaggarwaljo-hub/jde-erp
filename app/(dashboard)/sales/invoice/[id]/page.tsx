@@ -108,8 +108,8 @@ export default function SalesInvoicePrintPage() {
       {sendingOnWhatsApp && activeCompany && (
         <WhatsAppBillDialog
           companyId={activeCompany.id}
-          shop={{ name: activeCompany.name, phone: (activeCompany as TallyCompany | null)?.contact_phone }}
-          bill={invoice}
+          shopName={activeCompany.name}
+          billId={invoice.id}
           customer={customer}
           onSavePhone={(customerId, phone) => updateCustomer(customerId, { phone })}
           onClose={() => setSendingOnWhatsApp(false)}
