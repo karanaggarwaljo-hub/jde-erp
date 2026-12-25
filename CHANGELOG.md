@@ -2,6 +2,22 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-25 — Bills: send a bill on WhatsApp
+
+You asked for an icon to share a bill from the ERP straight to WhatsApp.
+
+- A green **WhatsApp icon** is now on every bill in **Sales**, next to Print. It is also in the bill's
+  view window and at the top of its print page.
+- The window has the **message ready**: the customer's name, bill number, date, amount, and what is
+  paid or still to pay. Change it if you like.
+- **Send the PDF on WhatsApp** (phones, and computers that can share files): choose WhatsApp, then the
+  customer, and the bill goes as a PDF.
+- **Open the chat**: type the customer's mobile number and WhatsApp opens on them with the message
+  typed. The PDF downloads at the same time, to attach there. WhatsApp does not let any website
+  attach a file by itself this way.
+- The number can be **saved for the customer**, so it is filled in next time.
+- Nothing is sent until you press send in WhatsApp. A draft cannot be sent: confirm the bill first.
+
 ## 2026-12-24 — Bills: the GST follows the customer's state
 
 You showed a bill for a Himachal Pradesh customer printing CGST + UTGST when it should be IGST.

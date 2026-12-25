@@ -2919,3 +2919,10 @@ a.chip { display: inline-block; text-decoration: none; }
   .party-bills-table { display: none; }
   .party-bill-cards { display: flex; flex-direction: column; gap: 10px; }
 }
+
+/* Send a bill on WhatsApp (components/sales/WhatsAppBillDialog.tsx). A darker green than WhatsApp's
+   own, so white words on it and the small icon on white can both be read. */
+.whatsapp-green { color: #0b7a4b; display: inline-flex; }
+.btn-whatsapp { background: #0b7a4b; border-color: #0b7a4b; color: #fff; justify-content: center; }
+.btn-whatsapp:hover:not(:disabled) { background: #096640; border-color: #096640; color: #fff; }
+.whatsapp-chat { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line, var(--border-subtle)); padding-top: 16px; }

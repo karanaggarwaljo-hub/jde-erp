@@ -54,6 +54,9 @@ import FixBillModal from '@/components/sales/FixBillModal';
 import BillPickerModal from '@/components/sales/BillPickerModal';
 import SummaryLine, { type SummaryFact } from '@/components/SummaryLine';
 import RowMenu from '@/components/RowMenu';
+import WhatsAppIcon from '@/components/WhatsAppIcon';
+import WhatsAppBillDialog from '@/components/sales/WhatsAppBillDialog';
+import { shareBlockedReason } from '@/lib/bill-share';
 import { amountReceived, billTotals, lineDiscountAmount, lineDiscountPercent, lineGross, lineNet } from '@/lib/invoice-totals';
 import {
   DRAFT_STATUS,
@@ -161,7 +164,7 @@ const SALES_ENTRY_KINDS = ['sale', 'payment', 'return'] as const;
 export default function SalesPage() {
   const { rows: products, loading: productsLoading, reload: reloadProducts, update: updateProduct, activeCompany } = useCompanyTable<Product>('products');
   const photoFor = usePartPhotos();
-  const { rows: customers, create: createCustomer, reload: reloadCustomers } = useCompanyTable<Customer>('customers');
+  const { rows: customers, create: createCustomer, update: updateCustomer, reload: reloadCustomers } = useCompanyTable<Customer>('customers');
   const { rows: invoices, loading: invoicesLoading, reload: reloadInvoices } = useCompanyTable<Invoice>('invoices');
   const { rows: quotations, loading: quotationsLoading, reload: reloadQuotations } = useCompanyTable<Quotation>('quotations');
   const { rows: invoiceItems, loading: invoiceItemsLoading, reload: reloadInvoiceItems } = useCompanyTable<InvoiceItem>('invoice_items');
@@ -211,6 +214,8 @@ export default function SalesPage() {
   const [newCustomerGstin, setNewCustomerGstin] = useState('');
   const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
   const [viewingInvoice, setViewingInvoice] = useState<Invoice | null>(null);
+  // The bill being sent on WhatsApp (components/sales/WhatsAppBillDialog.tsx).
+  const [whatsappInvoice, setWhatsappInvoice] = useState<Invoice | null>(null);
   // Putting a bill right: goods came back, the bill is cancelled, or it is deleted. One window
   // for all three (components/sales/FixBillModal.tsx), opened from a bill's row, from the bill it
   // is viewed in, or from the "Return or cancel a bill" button, which first asks which bill.
@@ -1352,11 +1357,13 @@ Save it anyway?`,
                           ? <span className="badge badge-warning"><AlertTriangle size={12} />Due ₹{money(balance)}</span>
                           : <span className="badge badge-danger"><XCircle size={12} />Unpaid</span>}
                     </td>
-                    {/* View and Print are the everyday two. The rest, in words, are behind the "⋯" button,
-                        and one that cannot be used says why instead of only hinting on hover. */}
+                    {/* View, Print and WhatsApp are the everyday three. The rest, in words, are behind the
+                        "⋯" button, and one that cannot be used says why instead of only hinting on hover. */}
                     <td className="text-center"><div className="flex gap-1 items-center" style={{ justifyContent: 'flex-end' }}>
                       <button className="btn btn-ghost btn-sm" aria-label={`View ${invoice.id}`} title="View invoice" onClick={() => setViewingInvoice(invoice)}><Eye size={14} /></button>
                       <button className="btn btn-ghost btn-sm" aria-label={`Print ${invoice.id}`} title="Print invoice" onClick={() => window.open(`/sales/invoice/${encodeURIComponent(invoice.id)}`, '_blank')}><Printer size={14} /></button>
+                      <button className="btn btn-ghost btn-sm" aria-label={`Send ${invoice.id} on WhatsApp`} title={shareBlockedReason(invoice) || 'Send this bill on WhatsApp'}
+                        disabled={Boolean(shareBlockedReason(invoice))} onClick={() => setWhatsappInvoice(invoice)}><span className="whatsapp-green"><WhatsAppIcon size={15} /></span></button>
                       <RowMenu
                         label={`More for ${invoice.id}`}
                         items={[
@@ -1757,6 +1764,18 @@ Save it anyway?`,
         </div>
       </form></div></div>}
 
+      {whatsappInvoice && activeCompany && (
+        <WhatsAppBillDialog
+          key={whatsappInvoice.id}
+          companyId={activeCompany.id}
+          shop={{ name: activeCompany.name, phone: activeCompany.contact_phone }}
+          bill={whatsappInvoice}
+          customer={customers.find((c) => c.name === whatsappInvoice.customer)}
+          onSavePhone={(customerId, phone) => updateCustomer(customerId, { phone })}
+          onClose={() => setWhatsappInvoice(null)}
+        />
+      )}
+
       {viewingInvoice && <div className="modal-overlay"><div className="modal-box" style={{ maxWidth: '560px' }} role="dialog" aria-modal="true" aria-labelledby="view-invoice-title">
         <div className="modal-header"><h3 id="view-invoice-title" className="modal-title">{viewingInvoice.id}</h3><button type="button" className="btn btn-ghost btn-sm" aria-label="Close" onClick={() => setViewingInvoice(null)}>✕</button></div>
         <div className="modal-body flex flex-col gap-4">
@@ -1795,6 +1814,11 @@ Save it anyway?`,
           {viewingInvoice.status !== CANCELLED_STATUS && (
             <button type="button" className="btn btn-secondary" onClick={() => openFixBill(viewingInvoice)}>
               <Undo2 size={14} /> {viewingInvoice.status === DRAFT_STATUS ? 'Discard draft' : 'Return or cancel'}
+            </button>
+          )}
+          {!shareBlockedReason(viewingInvoice) && (
+            <button type="button" className="btn btn-secondary" onClick={() => { const invoice = viewingInvoice; setViewingInvoice(null); setWhatsappInvoice(invoice); }}>
+              <span className="whatsapp-green"><WhatsAppIcon size={15} /></span> WhatsApp
             </button>
           )}
           <button type="button" className="btn btn-secondary" onClick={() => window.open(`/sales/invoice/${encodeURIComponent(viewingInvoice.id)}`, '_blank')}><Printer size={14} /> Print</button>
