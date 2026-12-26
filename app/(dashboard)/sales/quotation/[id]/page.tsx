@@ -8,7 +8,7 @@ import { useCompany } from '@/components/CompanyProvider';
 import { useCompanyTable } from '@/lib/useCompanyTable';
 import { getQuotation, type QuotationDetail } from '@/lib/client-quotations';
 import { money } from '@/lib/money';
-import { type Customer } from '@/lib/sales-types';
+import { DRAFT_STATUS, type Customer } from '@/lib/sales-types';
 
 const STATUS_LABEL: Record<string, string> = {
   // A draft is a quotation still being written — it prints, but it says so on the page rather
@@ -82,6 +82,7 @@ export default function SalesQuotationPrintPage() {
   const discountAmount = Number(quotation.discount_amount || 0);
   const gstAmount = Number(quotation.gst_amount || 0);
   const gstInclusive = quotation.gst_mode === 'inclusive';
+  const showPartNumbers = quotation.status === DRAFT_STATUS;
   // Only worth a column when the quotation actually uses per-line discounts.
   const anyLineDiscount = quotation.items.some((item) => Number(item.discount_percent) > 0);
   // What the tax is charged on: the discounted amount, less the tax itself when the quoted rates
@@ -134,7 +135,7 @@ export default function SalesQuotationPrintPage() {
           <table className="erp-table invoice-items-table">
             <thead>
               <tr>
-                <th>Part No.</th>
+                {showPartNumbers && <th>Part No.</th>}
                 <th>Description</th>
                 <th className="text-right">Qty</th>
                 <th className="text-right">Unit Price</th>
@@ -145,7 +146,7 @@ export default function SalesQuotationPrintPage() {
             <tbody>
               {quotation.items.map((item, index) => (
                 <tr key={`${item.part_number}-${index}`}>
-                  <td>{item.part_number || '—'}</td>
+                  {showPartNumbers && <td>{item.part_number || '—'}</td>}
                   <td>{item.name}</td>
                   <td className="text-right">{item.qty}</td>
                   <td className="text-right">₹{money(Number(item.unit_price))}</td>
@@ -160,7 +161,7 @@ export default function SalesQuotationPrintPage() {
                 </tr>
               ))}
               {quotation.items.length === 0 && (
-                <tr><td colSpan={anyLineDiscount ? 6 : 5}><p className="text-muted text-sm" style={{ padding: '12px 0' }}>No line items on this quotation.</p></td></tr>
+                <tr><td colSpan={4 + Number(showPartNumbers) + Number(anyLineDiscount)}><p className="text-muted text-sm" style={{ padding: '12px 0' }}>No line items on this quotation.</p></td></tr>
               )}
             </tbody>
           </table>
