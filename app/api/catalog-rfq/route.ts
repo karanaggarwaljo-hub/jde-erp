@@ -1,40 +1,35 @@
-import { dbErrorMessage, insertCatalogLead } from '@/lib/db';
+import { countRecentCatalogLeads, dbErrorMessage, getPublishedCatalogProduct, insertCatalogLead } from '@/lib/db';
+import { RFQ_MAX_BODY, checkRfqRequest, rfqLimitReached } from '@/lib/catalog-rfq';
 
 export const dynamic = 'force-dynamic';
 
-/** Public, unauthenticated: submits a "Request a Quote" lead from the public catalog. Never
- *  trusts a client-supplied company_id — insertCatalogLead resolves it server-side via the
- *  storefront-company flag, so there's nothing company-scoping-related to do here. */
+/** Public, unauthenticated: submits a "Request a Quote" lead from the public catalog or the company
+ *  website. Never trusts a client-supplied company_id — insertCatalogLead resolves it server-side
+ *  via the storefront-company flag. The request is checked by the same rules the website uses
+ *  (lib/catalog-rfq.ts); the part's title and number come from the published catalogue row, never
+ *  from the request; and a mobile number, or everyone together, can only send so many. */
 export async function POST(request: Request) {
-  const { catalogProductId, partTitle, partNumber, customerName, customerPhone, quantity, machineModel, message } = await request.json();
-
-  if (typeof catalogProductId !== 'string' || !catalogProductId.trim()) {
-    return Response.json({ error: 'catalogProductId is required.' }, { status: 400 });
+  const text = await request.text().catch(() => '');
+  if (text.length > RFQ_MAX_BODY) return Response.json({ error: 'This request is too large.' }, { status: 413 });
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return Response.json({ error: 'Could not read your request. Please try again.' }, { status: 400 });
   }
-  if (typeof partTitle !== 'string' || !partTitle.trim()) {
-    return Response.json({ error: 'partTitle is required.' }, { status: 400 });
-  }
-  if (typeof partNumber !== 'string' || !partNumber.trim()) {
-    return Response.json({ error: 'partNumber is required.' }, { status: 400 });
-  }
-  if (typeof customerName !== 'string' || !customerName.trim()) {
-    return Response.json({ error: 'customerName is required.' }, { status: 400 });
-  }
-  if (typeof customerPhone !== 'string' || !customerPhone.trim()) {
-    return Response.json({ error: 'customerPhone is required.' }, { status: 400 });
-  }
+  const checked = checkRfqRequest(body);
+  if (!checked.ok) return Response.json({ error: checked.error }, { status: 400 });
+  const input = checked.value;
 
   try {
-    await insertCatalogLead({
-      catalogProductId,
-      partTitle,
-      partNumber,
-      customerName,
-      customerPhone,
-      quantity: typeof quantity === 'number' && Number.isFinite(quantity) ? quantity : undefined,
-      machineModel: typeof machineModel === 'string' && machineModel.trim() ? machineModel : undefined,
-      message: typeof message === 'string' && message.trim() ? message : undefined,
-    });
+    const part = await getPublishedCatalogProduct(input.catalogProductId);
+    const partTitle = typeof part?.title === 'string' ? part.title.trim() : '';
+    const partNumber = typeof part?.part_number === 'string' ? part.part_number.trim() : '';
+    if (!partTitle) return Response.json({ error: 'This part is not in the catalogue any more. Please call or WhatsApp us.' }, { status: 404 });
+    if (rfqLimitReached(await countRecentCatalogLeads(input.customerPhone))) {
+      return Response.json({ error: 'We already have your recent requests. Please wait a while, or call or WhatsApp us.' }, { status: 429 });
+    }
+    await insertCatalogLead({ ...input, partTitle, partNumber });
     return Response.json({ ok: true }, { status: 201 });
   } catch (error) {
     console.error('catalog-rfq route failed:', error);

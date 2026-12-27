@@ -1035,6 +1035,23 @@ export async function insertCatalogLead(input: CatalogLeadInput): Promise<void> 
   if (error) throw error;
 }
 
+/** Server-only: how many quote requests reached the storefront company recently, from this
+ *  mobile number in the last hour and from everyone in the last ten minutes, for the spam limit in
+ *  lib/catalog-rfq.ts. Counts only, never the rows. */
+export async function countRecentCatalogLeads(customerPhone: string, now: number = Date.now()): Promise<{ samePhoneLastHour: number; allLastTenMinutes: number }> {
+  const companyId = await getStorefrontCompanyId();
+  if (!companyId) return { samePhoneLastHour: 0, allLastTenMinutes: 0 };
+  const table = supaTable('catalog_leads');
+  const since = (minutes: number) => new Date(now - minutes * 60 * 1000).toISOString();
+  const [phone, all] = await Promise.all([
+    getClient().from(table).select('id', { count: 'exact', head: true }).eq('company_id', companyId).eq('customer_phone', customerPhone).gte('created_at', since(60)),
+    getClient().from(table).select('id', { count: 'exact', head: true }).eq('company_id', companyId).gte('created_at', since(10)),
+  ]);
+  if (phone.error) throw phone.error;
+  if (all.error) throw all.error;
+  return { samePhoneLastHour: phone.count ?? 0, allLastTenMinutes: all.count ?? 0 };
+}
+
 export type CatalogEventInput = {
   eventType: 'search' | 'view';
   catalogProductId?: string | null;
