@@ -33,9 +33,12 @@ import { buildPartsWorksheet, countUnanswered, worksheetToCsv, worksheetFileName
 import { correctOldestLayerCost, setProductStock } from '@/lib/client-fifo';
 import { saveEach, IMPORT_SAVES_AT_ONCE } from '@/lib/bulk-save';
 import { createPart } from '@/lib/client-inventory';
+import { hsnToSave } from '@/lib/hsn-guess';
 import { parseJsonOrThrow } from '@/lib/parseJsonOrThrow';
 import { fifoCostLookup, totalStockValue } from '@/lib/stock-value';
 import { resizeImageForUpload, DOCUMENT_SCAN_DIMENSION } from '@/lib/imageResize';
+import { pdfPageImages } from '@/lib/pdf-pages';
+import type { PageImage } from '@/lib/scan-pages';
 import PartFormModal from '@/components/inventory/PartFormModal';
 import PartPhotoEditor from '@/components/inventory/PartPhotoEditor';
 import DeletePartModal from '@/components/inventory/DeletePartModal';
@@ -418,6 +421,8 @@ export default function InventoryPage() {
         // Saved as a list; the database tidies it the same way (lib/part-numbers.ts).
         other_numbers: cleanOtherNumbers(splitNumberList(formData.other_numbers), formData.part_number),
         other_names: cleanOtherNames(splitNameList(formData.other_names), formData.name),
+        // A blank HSN box saves the code the form showed in it (lib/hsn-guess.ts).
+        hsn_code: hsnToSave(formData.hsn_code, { name: formData.name, category: formData.category }, products),
         cost_price: newCostPrice,
         mrp: Number(formData.mrp),
         sale_price: Number(formData.sale_price),
@@ -642,12 +647,16 @@ export default function InventoryPage() {
         // request limit once encoded, and is rejected before it reaches the app. Shrink first.
         let base64: string;
         let mimeType: string;
+        // A PDF also goes as pictures of its pages, which every photo-reading AI can read
+        // (lib/scan-pages.ts).
+        let pages: PageImage[] = [];
         if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
           if (file.size > 4_000_000) {
             throw new Error('This PDF is too large to read (over 4MB). Save it smaller, or photograph the page instead.');
           }
           base64 = await fileToBase64(file);
           mimeType = 'application/pdf';
+          pages = await pdfPageImages(file, base64.length);
         } else {
           ({ base64, mimeType } = await resizeImageForUpload(file, { maxDimension: DOCUMENT_SCAN_DIMENSION }));
         }
@@ -655,7 +664,7 @@ export default function InventoryPage() {
         const res = await fetch('/api/inventory/scan-list', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ base64, mimeType }),
+          body: JSON.stringify({ base64, mimeType, pages }),
         });
         const body = (await parseJsonOrThrow(res, 'Could not read this document.')) as { items?: ScannedPart[] };
         const items = Array.isArray(body.items) ? body.items : [];
@@ -1212,7 +1221,7 @@ export default function InventoryPage() {
                       </button>
                       {/* Change (or add) the photo straight from the row; the owner could not find how. */}
                       <button className="btn btn-ghost btn-sm" aria-label={`${p.image_url ? 'Change' : 'Add'} the photo of ${p.name}`}
-                        title={p.image_url ? 'Change photo' : 'Add photo'} disabled={photoSaving === p.id} onClick={() => pickPhotoFor(p.id)}>
+                        title="New photos also update published website listings" disabled={photoSaving === p.id} onClick={() => pickPhotoFor(p.id)}>
                         <Camera size={14} />
                       </button>
                       <RowMenu

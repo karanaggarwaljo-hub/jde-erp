@@ -29,7 +29,7 @@ function num(value: unknown): number {
 
 /** `gst_amount` is the tax the bill records: part of its total, but the government's money. */
 export type PeriodInvoice = { id: string; total: number | string; gst_amount?: number | string | null };
-export type PeriodInvoiceItem = { id: string; invoice_id: string };
+export type PeriodInvoiceItem = { id: string; invoice_id: string; product_id?: string | null; qty?: number | string | null; name?: string | null };
 export type PeriodConsumption = { invoice_item_id: string; qty: number | string | null; unit_cost: number | string | null };
 
 export type CostOfSales = {
@@ -42,13 +42,24 @@ export type CostOfSales = {
   /** True only when every line of every invoice in the period has a recorded cost. A caller must
    *  not present a margin as fact when this is false. */
   complete: boolean;
+  /** Lines whose batch had no cost (stock loaded at ₹0), costed at the part's cost price today. */
+  estimatedLines: number;
+  /** The names of the parts sold with no cost at all, so the screen can say which to fix. */
+  partsWithoutCost: string[];
 };
 
 /** Cost of goods sold across a set of invoices, from the FIFO batches their lines drew on. */
+/**
+ * A sale drawn from a batch that cost ₹0 (stock loaded without a cost price) is not pure profit: its
+ * cost was simply never entered. Such a line counts as having no recorded cost, unless the part has
+ * a cost price today, which is then used as an estimate (`currentCost`). The owner saw every sale
+ * reported as 100% profit because all his stock had gone in at ₹0 (December 2026).
+ */
 export function costOfSales(
   invoices: PeriodInvoice[],
   items: PeriodInvoiceItem[],
-  consumptions: PeriodConsumption[]
+  consumptions: PeriodConsumption[],
+  currentCost?: (productId: string) => number,
 ): CostOfSales {
   const invoiceIds = new Set(invoices.map((invoice) => invoice.id));
 
@@ -59,17 +70,27 @@ export function costOfSales(
 
   let cost = 0;
   let linesWithoutCost = 0;
+  let estimatedLines = 0;
   const affected = new Set<string>();
+  const missing = new Set<string>();
   for (const item of items) {
     if (!invoiceIds.has(item.invoice_id)) continue;
-    const lineCost = costByItem.get(item.id);
+    const drawn = costByItem.get(item.id);
     // Never silently valued at zero: that would report the whole line as profit.
-    if (lineCost === undefined) {
-      linesWithoutCost += 1;
-      affected.add(item.invoice_id);
-    } else {
-      cost += lineCost;
+    const known = drawn !== undefined && (drawn > 0 || num(item.qty ?? 1) <= 0);
+    if (known) {
+      cost += drawn;
+      continue;
     }
+    const today = item.product_id && currentCost ? currentCost(item.product_id) : 0;
+    if (today > 0) {
+      cost += today * num(item.qty ?? 0);
+      estimatedLines += 1;
+      continue;
+    }
+    linesWithoutCost += 1;
+    affected.add(item.invoice_id);
+    if (item.name) missing.add(String(item.name).trim());
   }
 
   return {
@@ -77,6 +98,8 @@ export function costOfSales(
     linesWithoutCost,
     invoicesAffected: affected.size,
     complete: linesWithoutCost === 0,
+    estimatedLines,
+    partsWithoutCost: [...missing].filter(Boolean).sort((a, b) => a.localeCompare(b)),
   };
 }
 

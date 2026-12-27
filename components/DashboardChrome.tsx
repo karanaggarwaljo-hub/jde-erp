@@ -31,7 +31,7 @@ export default function DashboardChrome({ currentUser, children }: { currentUser
   };
 
   return (
-    <CompanyProvider>
+    <CompanyProvider isOwner={currentUser.role === 'owner'}>
       <div className={`erp-root ${navHidden ? 'nav-hidden' : ''}`}>
         <Sidebar mobileOpen={mobileNavOpen} onNavigate={() => setMobileNavOpen(false)} />
         {mobileNavOpen && <div className="sidebar-backdrop" onClick={() => setMobileNavOpen(false)} />}

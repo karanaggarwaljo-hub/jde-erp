@@ -2,12 +2,12 @@ import { requireOwner, checkCompanyAccess } from '@/lib/auth/dal';
 import { money as rupees, recordAudit } from '@/lib/audit-log';
 import { bankNamed, listBanks } from '@/lib/cash-book';
 import { ChequeError, setChequeStatus } from '@/lib/cheque-register';
-import { bookLeaves, normaliseChequeNo, type ChequeStatus } from '@/lib/cheques';
+import { bookLeaves, isChequeDate, normaliseChequeNo, type ChequeStatus } from '@/lib/cheques';
 import {
   dbErrorMessage,
   deleteChequeBook,
   getCheque,
-  getCollections,
+  getChequeForecast,
   insertCheque,
   insertChequeBook,
   listChequeBooks,
@@ -15,18 +15,16 @@ import {
   updateCheque,
 } from '@/lib/db';
 import { shopDay } from '@/lib/logbook';
-import { addDays } from '@/lib/cheque-plan';
 
 export const dynamic = 'force-dynamic';
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const STATUSES: ChequeStatus[] = ['pending', 'cleared', 'bounced', 'cancelled', 'returned'];
 const textOf = (value: unknown, max = 200) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
-const dayOf = (value: unknown, fallback: string | null) => (DAY.test(String(value ?? '')) ? String(value) : fallback);
+const dayOf = (value: unknown, fallback: string | null) => (typeof value === 'string' && isChequeDate(value) ? value : fallback);
 
 /**
  * Cheques: the register of every cheque given and received, cheque books, and each cheque's life.
- * GET: cheques, books, the banks they are drawn on, and recent money in (for planning a cheque).
+ * GET: the register, or a fresh planning snapshot when the owner asks for dates.
  * POST: the owner's actions.
  *
  * Owner-only (proxy.ts too). A cheque that pays something is entered by the payment itself
@@ -41,10 +39,16 @@ export async function GET(request: Request) {
   if (!access.ok) return Response.json({ error: access.error }, { status: access.status });
   try {
     const today = shopDay(new Date());
-    // The last twelve weeks of money in, for planning when a cheque is safe to date (lib/cheque-plan.ts).
-    const [cheques, books, banks, collections] = await Promise.all([listCheques(companyId), listChequeBooks(companyId), listBanks(companyId), getCollections(companyId, addDays(today, -84))]);
+    // Keep the register usable if the sales or purchase history cannot be loaded.
+    // Never substitute zero commitments when a planning query fails.
+    if (new URL(request.url).searchParams.get('plan') === '1') {
+      const cheques = await listCheques(companyId);
+      const forecast = await getChequeForecast(companyId, today, cheques);
+      return Response.json({ today, cheques, forecast }, { headers: { 'Cache-Control': 'private, no-store' } });
+    }
+    const [cheques, books, banks] = await Promise.all([listCheques(companyId), listChequeBooks(companyId), listBanks(companyId)]);
     return Response.json({
-      cheques, books, collections, today,
+      cheques, books, today,
       banks: banks.map(({ id, name }) => ({ id, name })),
     }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
@@ -62,6 +66,10 @@ export async function POST(request: Request) {
   const action = textOf(body?.action, 40);
   const bad = (error: string) => Response.json({ error }, { status: 400 });
   const today = shopDay(new Date());
+
+  for (const value of [body?.date, body?.issuedOn, body?.chequeDate, body?.receivedOn]) {
+    if (value != null && value !== '' && !dayOf(value, null)) return bad('Enter a valid calendar date.');
+  }
 
   try {
     const banks = await listBanks(companyId);
@@ -89,7 +97,7 @@ export async function POST(request: Request) {
       const party = textOf(body?.party, 120);
       if (!party) return bad(direction === 'out' ? 'Who is the cheque given to?' : 'Who gave the cheque?');
       const amount = Math.round((Number(body?.amount) || 0) * 100) / 100;
-      if (amount < 0) return bad('The amount cannot be negative.');
+      if (!Number.isFinite(amount) || amount < 0) return bad('Enter a valid non-negative amount.');
       const created = await insertCheque({
         company_id: companyId, direction, account_id: account?.id ?? null, bank_name: direction === 'in' ? textOf(body?.bankName, 80) || null : null,
         cheque_no: normaliseChequeNo(textOf(body?.chequeNo, 30)) || null, cheque_date: dayOf(body?.chequeDate, null), issued_on: dayOf(body?.issuedOn, today)!,

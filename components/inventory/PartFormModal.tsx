@@ -19,6 +19,7 @@ import { compatibilitySuggestions } from '@/lib/product-search';
 import { brandLabel, cleanOtherNumbers, splitNumberList } from '@/lib/part-numbers';
 import { cleanOtherNames, splitNameList } from '@/lib/part-names';
 import { keepEnterInsideForm, SAVE_SHORTCUT_HINT } from '@/lib/form-keys';
+import { guessHsn } from '@/lib/hsn-guess';
 import type { PartDraftSummary, PartFormData, Product } from '@/lib/inventory-types';
 
 export type PartFormModalProps = {
@@ -206,7 +207,17 @@ export default function PartFormModal(props: PartFormModalProps) {
                     </div>
                     <div className="form-group">
                       <label className="form-label">HSN Code</label>
-                      <input className="form-input" placeholder="e.g. 84314990" value={formData.hsn_code} onChange={e => setFormData({ ...formData, hsn_code: e.target.value })} />
+                      {/* Never left blank: an empty box shows, and saves, the code worked out from
+                          the shop's own parts (lib/hsn-guess.ts). Typing over it keeps what is typed. */}
+                      {(() => {
+                        const guess = formData.hsn_code.trim() ? null : guessHsn({ name: formData.name, category: formData.category }, products);
+                        return (
+                          <>
+                            <input className="form-input" value={formData.hsn_code || guess?.code || ''} onChange={e => setFormData({ ...formData, hsn_code: e.target.value })} />
+                            {guess && <small className="text-muted">Filled in: {guess.why}.</small>}
+                          </>
+                        );
+                      })()}
                     </div>
                   </div>
                   {/* What customers call this part, so a bill finds it under their word. */}

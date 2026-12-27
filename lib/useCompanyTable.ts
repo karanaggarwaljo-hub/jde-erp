@@ -64,6 +64,15 @@ async function loadTableRows(table: string, companyId: string, force: boolean): 
   }
 }
 
+/** Stock photo changes can also update published listings. Wait out any read
+ * started before the save so it cannot refill the cache with the old URL. */
+export async function refreshCatalogPhotos(companyId: string) {
+  const key = cacheKey('catalog_products', companyId);
+  await tableCache.get(key)?.inFlight?.catch(() => undefined);
+  tableCache.delete(key);
+  if (tableSubscribers.has(key)) await loadTableRows('catalog_products', companyId, true);
+}
+
 export function useCompanyTable<T extends Record<string, unknown>>(table: string) {
   const { activeCompany } = useCompany();
   const [rows, setRows] = useState<T[]>([]);

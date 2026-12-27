@@ -244,8 +244,7 @@ export default function CatalogAdminDetailPage() {
   /** Takes the photo off this listing, so it needs a new one before it can be published. Not
    *  offered while the listing is published: a live listing always has a photo (canPublish), so
    *  there the photo is replaced by uploading or generating a new one, or the listing is
-   *  unpublished first. The stored file is left where it is: nothing points at it any more, and the
-   *  next photo for this listing is written over the same name. */
+   *  unpublished first. The file may still be used by Stock. */
   const removeImage = async () => {
     if (row.publication_status === 'published') return;
     if (!window.confirm('Remove this photo from the listing? You can choose or generate a new one afterwards.')) return;
@@ -360,6 +359,17 @@ export default function CatalogAdminDetailPage() {
       <div className="card mb-6">
         <div className="card-header"><h3 className="card-title">Product Details</h3></div>
         <div className="p-4 flex flex-col gap-4">
+          {/* The owner (December 2026) found no way to edit a listing already on the website, and took
+              one off the website and put it back to get a change onto it. Every box here can be
+              changed while the listing is live; saving is all it takes. */}
+          {row.publication_status === 'published' && (
+            <div className="alert alert-info" role="status" data-testid="catalog-live-note">
+              <div>
+                <strong>This part is live on your website.</strong> Change anything below and press <strong>Save and update website</strong>.
+                The website shows the change within a minute. There is no need to unpublish it first.
+              </div>
+            </div>
+          )}
           {missing.length > 0 && (
             <div className="alert alert-danger" role="alert">Missing before publish: {missing.join(', ')}</div>
           )}
@@ -404,8 +414,14 @@ export default function CatalogAdminDetailPage() {
             <textarea className="form-input" rows={4} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
           <div>
-            <button className="btn btn-primary" disabled={savingFields} onClick={saveFields}>{savingFields ? 'Saving…' : 'Save Details'}</button>
-            {fieldsSaved && <span style={{ marginLeft: '10px', color: 'var(--color-success)', fontSize: '13px' }}>Saved.</span>}
+            <button className="btn btn-primary" disabled={savingFields} onClick={saveFields}>
+              {savingFields ? 'Saving…' : row.publication_status === 'published' ? 'Save and update website' : 'Save Details'}
+            </button>
+            {fieldsSaved && (
+              <span role="status" style={{ marginLeft: '10px', color: 'var(--color-success)', fontSize: '13px' }}>
+                {row.publication_status === 'published' ? 'Saved. The website shows it within a minute.' : 'Saved.'}
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -479,7 +495,7 @@ export default function CatalogAdminDetailPage() {
                 <img src={row.image_url} alt={row.title} style={{ width: '160px', height: '160px', objectFit: 'contain', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-default)' }} />
                 {row.publication_status === 'published' ? (
                   <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                    This listing is on the website, so it must keep a photo. Upload or generate a new one to replace it, or unpublish it first to remove it.
+                    Uploading or generating a replacement updates the live website automatically. Unpublish first to remove the photo.
                   </span>
                 ) : (
                   <button type="button" className="btn btn-ghost btn-sm" style={{ color: 'var(--color-danger)', alignSelf: 'flex-start' }} disabled={imageBusy} onClick={removeImage}>

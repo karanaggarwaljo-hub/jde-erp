@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { supplyTax, stateCodeOfGstin } from '../lib/gst-supply';
+import { NO_PLACE_CHOICE, placeChoiceFor, placeDiffersFromGstin, supplyTax, stateCodeOfGstin } from '../lib/gst-supply';
 import { buildTallyInvoice } from '../lib/tally-invoice';
 
 const CHANDIGARH = '04AGOPA6394H1ZA';
@@ -54,4 +54,31 @@ test('a company with no GSTIN uses the state chosen in Settings, and its GSTIN w
   assert.equal(supplyTax('', null, null, '04').localTax, 'UTGST');
   assert.equal(supplyTax('03AAAAA1111A1Z1', null, '03', '04').kind, 'intra');
   assert.equal(supplyTax('', null, '02', 'XX').kind, 'unknown');
+});
+
+// December 2026: a bill saved first as a Walk-in draft (so the shop's state, 04, was stored), then
+// changed to a Himachal customer (02); the stored 04 stayed and the bill came out CGST + UTGST.
+const HIMACHAL_BUYER = '02ZZZZZ9999Z1Z9';
+
+test('a place picked for one customer does not follow the bill to another customer', () => {
+  const savedAsWalkIn = { code: '04', forCustomer: '' };
+  assert.equal(placeChoiceFor(savedAsWalkIn, ''), '04');
+  const now = placeChoiceFor(savedAsWalkIn, 'Himachal Builders');
+  assert.equal(now, '');
+  const supply = supplyTax(CHANDIGARH, HIMACHAL_BUYER, now || null);
+  assert.equal(supply.placeCode, '02');
+  assert.equal(supply.kind, 'inter');
+});
+
+test('a place picked for the customer on the bill still counts', () => {
+  const picked = { code: '04', forCustomer: 'Himachal Builders' };
+  assert.equal(placeChoiceFor(picked, 'Himachal Builders'), '04');
+  assert.equal(placeChoiceFor(NO_PLACE_CHOICE, 'Anyone'), '');
+});
+
+test('the bill notes a place of supply that is not the customer GSTIN state', () => {
+  assert.equal(placeDiffersFromGstin('04', HIMACHAL_BUYER), '02');
+  assert.equal(placeDiffersFromGstin('02', HIMACHAL_BUYER), '');
+  assert.equal(placeDiffersFromGstin('04', ''), '');
+  assert.equal(placeDiffersFromGstin('', HIMACHAL_BUYER), '');
 });

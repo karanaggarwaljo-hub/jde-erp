@@ -92,22 +92,23 @@ async function noteFailure(companyId: string, what: string, error: unknown): Pro
   console.error(`Cheques: ${what} failed:`, error);
   await recordAudit({
     companyId, action: 'cheque.failed', entity: 'cheques', entityId: null,
-    summary: `Could not enter the cheque in the register: ${what}. Add it on the Cheques page.`,
+    summary: `Could not enter the cheque in the register for ${what}. Check the saved payment before retrying.`,
     details: { error: error instanceof Error ? error.message : String(error) },
   });
 }
 
 /** Enters the cheque that paid a payment received, a supplier payment or an expense — rows that
  *  already exist. Not a cheque: nothing to do. */
-export async function placeMoney(companyId: string, table: Exclude<MoneySourceTable, 'money_entries'>, id: string, raw: unknown, by = ''): Promise<void> {
+export async function placeMoney(companyId: string, table: Exclude<MoneySourceTable, 'money_entries'>, id: string, raw: unknown, by = ''): Promise<boolean> {
   const direction = table === 'payments_received' ? 'in' : 'out';
   try {
     const money = await resolveMoney(companyId, raw, direction);
-    if (money.method !== 'cheque') return;
-    await setMoneyFields(companyId, table, id, chequeColumns(money));
-    await registerChequeFor(companyId, by, table, id, money, direction);
+    if (money.method !== 'cheque') return true;
+    if (!await setMoneyFields(companyId, table, id, chequeColumns(money))) throw new Error('Payment not found.');
+    return await registerChequeFor(companyId, by, table, id, money, direction);
   } catch (error) {
     await noteFailure(companyId, `${table.replace(/_/g, ' ')} ${id}`, error);
+    return false;
   }
 }
 

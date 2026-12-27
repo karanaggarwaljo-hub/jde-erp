@@ -58,7 +58,12 @@ export async function GET(request: Request) {
     const catalogFitment = rows.catalogRows
       .map((row) => String((row as { compatibility?: unknown }).compatibility ?? '').trim())
       .find(Boolean) ?? null;
-    return Response.json({ part: rows.product, overview: buildPartOverview(rows), alternates, otherBrands, catalogPhoto, catalogFitment });
+    // Its Website Catalog listing, so the part can be opened there to change what the website shows.
+    // A live one first, if a part somehow has more than one.
+    const listings = rows.catalogRows as Array<{ id?: unknown; publication_status?: unknown }>;
+    const listing = listings.find((row) => row.publication_status === 'published') ?? listings[0];
+    const websiteListing = listing?.id ? { id: String(listing.id), live: listing.publication_status === 'published' } : null;
+    return Response.json({ part: rows.product, overview: buildPartOverview(rows), alternates, otherBrands, catalogPhoto, catalogFitment, websiteListing });
   } catch (error) {
     console.error('GET /api/inventory/part failed:', error);
     return Response.json({ error: dbErrorMessage(error, 'Could not load this part.') }, { status: 500 });

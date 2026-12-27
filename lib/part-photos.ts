@@ -43,17 +43,26 @@ export function photoOf(product: { id: string; image_url?: string | null }, cata
   return fromCatalog ? { url: fromCatalog, source: 'catalog' } : null;
 }
 
-/** Photos of parts live in the catalog's public bucket, under their own folder so nothing that
- *  manages catalog pictures ever touches them, and the reverse. */
+/** A Stock photo can also be the picture on a published listing. Keep its origin
+ * recognisable so Stock cleanup never removes a dedicated catalog upload. */
 export const PART_PHOTO_PREFIX = 'part-photos';
 
 const EXTENSIONS: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
-/** A new name for every upload, so a browser that cached the old photo never keeps showing it. */
-export function partPhotoPath(companyId: string, productId: string, mimeType: string, stamp: number): string {
-  const safe = (value: string) => value.replace(/[^A-Za-z0-9_-]/g, '');
-  const ext = EXTENSIONS[mimeType] ?? 'jpg';
-  return `${PART_PHOTO_PREFIX}/${safe(companyId)}/${safe(productId)}-${stamp}.${ext}`;
+export function isSupportedCatalogImageType(mimeType: string): boolean {
+  return Object.hasOwn(EXTENSIONS, mimeType);
+}
+
+export function photoExtension(mimeType: string): string {
+  if (!isSupportedCatalogImageType(mimeType)) throw new Error('Please use a JPEG, PNG or WebP photo.');
+  return EXTENSIONS[mimeType];
+}
+
+/** Never reuse a public URL, even for two uploads in the same millisecond.
+ * The filename also keeps internal company and stock IDs off the website. */
+export function productPhotoPath(source: PhotoSource, mimeType: string): string {
+  const folder = source === 'own' ? PART_PHOTO_PREFIX : 'catalog-photos';
+  return `${folder}/${crypto.randomUUID()}.${photoExtension(mimeType)}`;
 }
 
 /** The storage path of a photo this feature stored, or null for any other URL — so replacing or

@@ -1,4 +1,5 @@
-import { createProduct, dbErrorMessage, isBusinessRuleError } from '@/lib/db';
+import { createProduct, dbErrorMessage, isBusinessRuleError, listRows } from '@/lib/db';
+import { hsnToSave, type HsnPart } from '@/lib/hsn-guess';
 import { checkCompanyAccess } from '@/lib/auth/dal';
 import { describeRow, recordAudit } from '@/lib/audit-log';
 
@@ -36,9 +37,16 @@ export async function POST(request: Request) {
   }
 
   try {
+    // Every new part carries an HSN code: one left blank is worked out from the shop's own parts
+    // (lib/hsn-guess.ts), whichever screen added it — Stock, a bill, or a purchase.
+    const fields = product as Record<string, unknown>;
+    if (!String(fields.hsn_code ?? '').trim()) {
+      const known = (await listRows('products', companyId)) as HsnPart[];
+      fields.hsn_code = hsnToSave('', { name: String(fields.name ?? ''), category: String(fields.category ?? '') }, known);
+    }
     const created = await createProduct({
       companyId,
-      product: product as Record<string, unknown>,
+      product: fields,
       openingQty,
       openingCost,
     });

@@ -161,12 +161,39 @@ function decideByBrand(candidates: Array<{ product: MatchableProduct; reason: st
   };
 }
 
-export function matchImportedLine(line: ImportedLine, products: MatchableProduct[]): LineMatch {
+/** A supplier's wording for a line, reduced to what is compared: lowercase letters and digits. */
+export function supplierNameKey(description: string): string {
+  return normalizeImportText(description).slice(0, 300);
+}
+
+/** What this supplier's lines were linked to by hand before: name_key → part id
+ *  (scripts/supplier-part-names.sql). */
+export type RememberedNames = ReadonlyMap<string, string>;
+
+/** The remembered names of one supplier, from every supplier's rows. Supplier names are compared
+ *  without case or spacing, as the bill and the supplier list may write them differently. */
+export function rememberedNamesFor(
+  rows: ReadonlyArray<{ supplier: string; name_key: string; product_id: string }>,
+  supplier: string,
+): Map<string, string> {
+  const who = normalizeImportText(supplier);
+  const out = new Map<string, string>();
+  if (!who) return out;
+  for (const row of rows) if (normalizeImportText(row.supplier) === who) out.set(row.name_key, row.product_id);
+  return out;
+}
+
+export function matchImportedLine(line: ImportedLine, products: MatchableProduct[], remembered?: RememberedNames): LineMatch {
   // Identifiers first: the part number, the OEM number and the part's other numbers.
   const byNumber = products
     .map((product) => ({ product, reason: identifierReason(product, line) }))
     .filter((candidate): candidate is { product: MatchableProduct; reason: string } => candidate.reason !== null);
   if (byNumber.length > 0) return decideByBrand(byNumber, line);
+
+  // Then this supplier's own wording, linked to a part by hand on an earlier bill.
+  const rememberedId = remembered?.get(supplierNameKey(line.description));
+  const rememberedPart = rememberedId ? products.find((product) => product.id === rememberedId) : undefined;
+  if (rememberedPart) return { kind: 'exact', product: rememberedPart, reason: 'you linked this supplier\'s name for it before' };
 
   const byText = matchImportedProducts(line.description, products);
   if (byText.length > 0) return decideByBrand(byText.map((product) => ({ product, reason: 'the name matches exactly' })), line);

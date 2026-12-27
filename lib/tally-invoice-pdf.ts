@@ -24,7 +24,7 @@ const RED = rgb(0.78, 0, 0);
 
 /** Part of every saved PDF's fingerprint (lib/invoice-archive.ts): changing how the bill is drawn
  *  changes it, so PDFs saved in the old layout are drawn again the next time they are wanted. */
-export const PDF_LAYOUT = 'a4-full-page-6-original-label';
+export const PDF_LAYOUT = 'a4-full-page-7-bank-details';
 
 // The extra characters the built-in fonts' WinAnsi encoding has beyond Latin-1.
 const WIN_ANSI_EXTRA = new Set(Array.from('€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ'));
@@ -193,11 +193,21 @@ export async function renderTallyInvoicePdf(doc: TallyInvoice): Promise<Uint8Arr
   // The tax lines a size up from the rest, with room around them (the owner asked for a bigger box).
   const sumHeight = Math.max(18 + words.length * 11, 44, 12 + charges.length * 15);
   const declaration = wrap(doc.declaration, fonts.regular, 7.5, split - LEFT - 10);
+  // The shop's bank account in a box of its own under the grand total, when one is filled in
+  // (Settings → Companies; the owner: "make a separate box for it"). Two lines across the sheet.
+  // Each field at its own place across the box: [label, value, x as a share of the width].
+  const bankRows: Array<Array<[string, string, number]>> = doc.bank
+    ? [
+        [['Account Name', doc.bank.holder.toUpperCase(), 0], ['Bank Name', doc.bank.bank, 0.5]],
+        [['A/c No.', doc.bank.account, 0], ['IFSC', doc.bank.ifsc, 0.5], ['Branch', doc.bank.branch, 0.72]],
+      ].map((row) => row.filter(([, value]) => value) as Array<[string, string, number]>)
+    : [];
+  const bankHeight = bankRows.length > 0 ? 16 + bankRows.length * 11 : 0;
   const footHeight = Math.max(80, 22 + declaration.length * 9);
   // The "computer generated" and "Received / Balance due" lines under the box came off the bill at
   // the owner's request (November 2026); a little room is kept below the last box.
   const footNote = 6;
-  const after = 16 + sumHeight + 20 + footHeight + footNote;
+  const after = 16 + sumHeight + 20 + bankHeight + footHeight + footNote;
 
   let tableTop = y;
   const headings = () => {
@@ -280,6 +290,23 @@ export async function renderTallyInvoicePdf(doc: TallyInvoice): Promise<Uint8Arr
   right(`Rs. ${doc.total}`, RIGHT - 5, y - 14, 11, fonts.bold);
   right('GRAND TOTAL', RIGHT - 5 - fonts.bold.widthOfTextAtSize(pdfSafe(`Rs. ${doc.total}`), 11) - 24, y - 14, 10, fonts.bold);
   y -= 20;
+
+  // ── Bank details, a box of their own ─────────────────────────────────────────────────────
+  if (bankRows.length > 0) {
+    box(LEFT, y, WIDTH, bankHeight);
+    text("COMPANY'S BANK DETAILS", LEFT + 5, y - 9, 6.5, fonts.bold, GREY);
+    at = y - 20.5;
+    for (const row of bankRows) {
+      for (const [label, value, share] of row) {
+        const x = LEFT + 5 + (WIDTH - 10) * share;
+        const caption = `${label}: `;
+        text(caption, x, at, 8);
+        text(value, x + fonts.regular.widthOfTextAtSize(pdfSafe(caption), 8), at, 8, fonts.bold);
+      }
+      at -= 11;
+    }
+    y -= bankHeight;
+  }
 
   // ── Declaration | signatory ──────────────────────────────────────────────────────────────
   box(LEFT, y, WIDTH, footHeight);

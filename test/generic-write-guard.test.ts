@@ -23,6 +23,8 @@ const MASTER_DATA: TableName[] = [
   'job_cards',
   // Website articles: copy, like a catalogue listing.
   'blog_posts',
+  // What each supplier calls a part: a lookup that moves no stock or money.
+  'supplier_part_names',
 ];
 
 for (const table of TRANSACTION_TABLES) {

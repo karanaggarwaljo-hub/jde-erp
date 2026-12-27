@@ -25,6 +25,15 @@ export type JobCard = {
   ready_on: string | null;
   invoice_id: string | null;
   created_at?: string;
+  /** Workshop details (scripts/job-card-details.sql); all optional. */
+  phone?: string;
+  hour_meter?: string;
+  mechanic?: string;
+  promised_on?: string | null;
+  estimate?: number | string | null;
+  /** Labour charge: added to the job's bill as its own line when the job is billed. */
+  labour?: number | string | null;
+  work_done?: string;
 };
 
 export type JobBill = { id: string; status: string; total: number | string; paid: number | string };
@@ -88,12 +97,32 @@ export function sortJobs<T extends { job: JobCard; state: JobState }>(rows: T[])
     || a.job.job_no.localeCompare(b.job.job_no));
 }
 
+export type JobInput = {
+  customer: string; machine: string; machine_no: string; complaint: string; notes: string; opened_on: string;
+  phone?: string; hour_meter?: string; mechanic?: string; promised_on?: string; estimate?: string; labour?: string; work_done?: string;
+};
+
+/** A rupee box: blank is none, otherwise a number of at most 2 decimals, never negative. */
+function money(value: string | undefined): number | null | 'bad' {
+  const text = String(value ?? '').replace(/[,₹\s]/g, '');
+  if (!text) return null;
+  const parsed = Number(text);
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) / 100 : 'bad';
+}
+
 /** A new job card's fields, cleaned to what the table accepts. Null with a reason when unusable. */
-export function cleanJobInput(input: { customer: string; machine: string; machine_no: string; complaint: string; notes: string; opened_on: string }):
+export function cleanJobInput(input: JobInput):
   { ok: true; row: Omit<JobCard, 'id' | 'job_no' | 'status' | 'ready_on' | 'invoice_id' | 'created_at'> } | { ok: false; error: string } {
   const customer = input.customer.trim().slice(0, 120);
   if (!customer) return { ok: false, error: 'Choose or type the customer.' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.opened_on)) return { ok: false, error: 'Pick the date the machine came in.' };
+  const promised = String(input.promised_on ?? '').trim();
+  if (promised && !/^\d{4}-\d{2}-\d{2}$/.test(promised)) return { ok: false, error: 'Pick the promised date from the calendar, or leave it blank.' };
+  if (promised && promised < input.opened_on) return { ok: false, error: 'The promised date cannot be before the machine came in.' };
+  const estimate = money(input.estimate);
+  if (estimate === 'bad') return { ok: false, error: 'The estimate must be an amount in rupees, like 15000.' };
+  const labour = money(input.labour);
+  if (labour === 'bad') return { ok: false, error: 'Labour must be an amount in rupees, like 2500.' };
   return {
     ok: true,
     row: {
@@ -103,6 +132,53 @@ export function cleanJobInput(input: { customer: string; machine: string; machin
       complaint: input.complaint.trim().slice(0, 500),
       notes: input.notes.trim().slice(0, 1000),
       opened_on: input.opened_on,
+      phone: String(input.phone ?? '').replace(/[^0-9+ ]/g, '').trim().slice(0, 20),
+      hour_meter: String(input.hour_meter ?? '').trim().slice(0, 20),
+      mechanic: String(input.mechanic ?? '').trim().slice(0, 60),
+      promised_on: promised || null,
+      estimate,
+      labour,
+      work_done: String(input.work_done ?? '').trim().slice(0, 1000),
     },
   };
+}
+
+const amount = (value: unknown) => {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+/** Past the date promised to the customer and still in the shop. */
+export function isOverdue(job: Pick<JobCard, 'promised_on'>, state: JobState, today: string): boolean {
+  return Boolean(job.promised_on) && (state === 'open') && String(job.promised_on) < today;
+}
+
+/** The labour line a job's bill gets when it is billed. */
+export function labourLineName(job: Pick<JobCard, 'job_no'>): string {
+  return `Labour / service charges (${job.job_no})`;
+}
+
+/** An Indian mobile number for WhatsApp and calls: 10 digits get +91, or null when not one. */
+export function phoneForLink(phone: string | null | undefined): string | null {
+  const digits = String(phone ?? '').replace(/\D/g, '');
+  if (digits.length === 10 && /^[6-9]/.test(digits)) return `91${digits}`;
+  if (digits.length === 12 && digits.startsWith('91')) return digits;
+  return null;
+}
+
+/** The message telling the customer the machine is ready, with what the job comes to. */
+export function readyMessage(job: JobCard, partsValue: number, shop: string, gstIncluded = false): string {
+  const machine = [job.machine, job.machine_no].filter(Boolean).join(' ') || 'machine';
+  const labour = amount(job.labour);
+  const total = Math.round((partsValue + labour) * 100) / 100;
+  const rupees = (value: number) => `Rs. ${value.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  const lines = [
+    `Namaste ${job.customer}, your ${machine} (job ${job.job_no}) is ready.`,
+    job.work_done ? `Work done: ${job.work_done}` : '',
+    partsValue > 0 || labour > 0
+      ? `Parts ${rupees(partsValue)}${labour > 0 ? ` + labour ${rupees(labour)}` : ''} = ${rupees(total)}${gstIncluded ? ', GST included' : ', plus GST'}.`
+      : '',
+    `- ${shop}`,
+  ];
+  return lines.filter(Boolean).join('\n');
 }

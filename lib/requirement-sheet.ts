@@ -3,7 +3,9 @@
  * found the old reorder screen too complicated to make a plan with (three day settings and no way
  * to add a part or change a quantity), so planning is now one list:
  *
- *   - it starts filled with what is running low (lib/stock-planning.ts works that out),
+ *   - it starts empty, and holds only the parts the owner adds ("I want this to be empty, what I
+ *     want to add should be there", December 2026); "Add what is running low" puts in what the
+ *     shelf is short of (lib/stock-planning.ts works that out) when asked,
  *   - any part can be added, any quantity changed, any line removed,
  *   - and it is printed, sent as text (WhatsApp), or turned into a purchase.
  *
@@ -19,7 +21,21 @@ export type SheetLine = {
   qty: number;
   /** Who to order it from: the supplier it was last bought from, or typed in. */
   supplier: string;
+  /** Unticked: kept on the sheet but left out of this order (print, message and purchase). The
+   *  owner asked to choose which items to order without deleting the rest (December 2026). */
+  skip?: boolean;
 };
+
+/** The lines ticked for this order. */
+export function tickedLines(lines: readonly SheetLine[]): SheetLine[] {
+  return lines.filter((line) => !line.skip);
+}
+
+/** The supplier every ticked line names, or '' when they name none or different ones. */
+export function commonSupplier(lines: readonly SheetLine[]): string {
+  const names = Array.from(new Set(lines.map((line) => line.supplier.trim())));
+  return names.length === 1 ? names[0] : '';
+}
 
 /** How long an order should last, in plain words, as the one setting the sheet has. */
 export const COVER_CHOICES: Array<{ days: number; label: string }> = [
@@ -78,6 +94,17 @@ export function sheetText(input: { company: string; date: string; supplier?: str
   return [...heading, '', ...body, '', `Total: ${input.lines.length} item${input.lines.length === 1 ? '' : 's'}, ${total} pcs`].join('\n');
 }
 
+/** The sheet a visit starts with: the one kept from the last visit, or empty.
+ *
+ *  Until December 2026 an untouched sheet was filled with every part running low, and the first
+ *  change kept all of those. A sheet kept that way (`older`, under the old storage key) is carried
+ *  over once with only the parts the owner had ticked: the unticked ones were never wanted. */
+export function startingSheet(saved: string | null, older: string | null): SheetLine[] {
+  const current = readSavedSheet(saved);
+  if (current) return current;
+  return (readSavedSheet(older) ?? []).filter((line) => !line.skip);
+}
+
 /** What is kept between visits, read back defensively: a bad or old entry gives an empty sheet. */
 export function readSavedSheet(raw: string | null): SheetLine[] | null {
   if (!raw) return null;
@@ -86,7 +113,7 @@ export function readSavedSheet(raw: string | null): SheetLine[] | null {
     if (!Array.isArray(parsed)) return null;
     return parsed
       .filter((line): line is SheetLine => Boolean(line) && typeof line === 'object' && typeof (line as SheetLine).partId === 'string' && typeof (line as SheetLine).name === 'string')
-      .map((line) => ({ partId: line.partId, partNumber: String(line.partNumber ?? ''), name: line.name, qty: cleanQty(line.qty), supplier: String(line.supplier ?? '') }));
+      .map((line) => ({ partId: line.partId, partNumber: String(line.partNumber ?? ''), name: line.name, qty: cleanQty(line.qty), supplier: String(line.supplier ?? ''), ...(line.skip ? { skip: true } : {}) }));
   } catch {
     return null;
   }

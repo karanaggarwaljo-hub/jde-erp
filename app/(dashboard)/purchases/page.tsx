@@ -22,8 +22,11 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { parseSpreadsheetFile, fileToBase64, hashFile, SPREADSHEET_ACCEPT, isSpreadsheetFileName, SCANNABLE_TYPES, type ImportedLine } from '@/lib/client-import';
-import { matchImportedLine, normalizeImportText, planFieldUpdates, type MatchableProduct } from '@/lib/import-matching';
+import { cleanScannedEmail, cleanScannedPhone, contactFills } from '@/lib/supplier-contact';
+import { cleanHsnCode } from '@/lib/hsn';
+import { matchImportedLine, normalizeImportText, planFieldUpdates, rememberedNamesFor, supplierNameKey, type MatchableProduct, type RememberedNames } from '@/lib/import-matching';
 import { savePurchase, receivePurchaseStock, recordPurchasePayment } from '@/lib/client-purchases';
+import { billGstTotals, cleanGstPercent, purchaseGstRate, scannedBillGst, scannedLineDiscount, withGstCosts } from '@/lib/purchase-gst';
 import { buildLastPaidIndex, partLabeler } from '@/lib/purchase-entry';
 import { brandKey, hasNumber } from '@/lib/part-numbers';
 import { getReturnablePurchaseItems, recordPurchaseReturn } from '@/lib/client-purchase-returns';
@@ -34,6 +37,10 @@ import { parseJsonOrThrow } from '@/lib/parseJsonOrThrow';
 import { createPart } from '@/lib/client-inventory';
 import { amountReceived } from '@/lib/invoice-totals';
 import { resizeImageForUpload, DOCUMENT_SCAN_DIMENSION } from '@/lib/imageResize';
+import { pdfPageImages } from '@/lib/pdf-pages';
+import { jcbNumberIn, looksLikeCodeOnly, nameFromSupplierCode, referenceFor } from '@/lib/supplier-code-name';
+import { partKey } from '@/lib/reference-parts';
+import type { PageImage } from '@/lib/scan-pages';
 import {
   NEW_PART,
   type ImportLineReview,
@@ -112,7 +119,7 @@ function cleanedGuess(text: string): string {
   return text.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').trim();
 }
 
-function reviewImportedLines(lines: ImportedLine[], products: Product[], links: Record<number, string>): ImportLineReview[] {
+function reviewImportedLines(lines: ImportedLine[], products: Product[], links: Record<number, string>, remembered?: RememberedNames): ImportLineReview[] {
   const descriptionCounts = new Map<string, number>();
   for (const line of lines) {
     const key = normalizeImportText(line.description);
@@ -120,7 +127,7 @@ function reviewImportedLines(lines: ImportedLine[], products: Product[], links: 
   }
 
   return lines.map((line, index) => {
-    const match = matchImportedLine(line, products);
+    const match = matchImportedLine(line, products, remembered);
 
     // An owner decision always wins over what the matcher guessed — including the decision to
     // keep a suggested line separate and create a new part after all.
@@ -159,12 +166,15 @@ const PURCHASE_ENTRY_KINDS = ['purchase'] as const;
 export default function PurchasesPage() {
   const { rows: products, reload: reloadProducts, activeCompany } = useCompanyTable<Product>('products');
   const photoFor = usePartPhotos();
-  const { rows: suppliers, create: createSupplier, reload: reloadSuppliers } = useCompanyTable<Supplier>('suppliers');
+  const { rows: suppliers, create: createSupplier, update: updateSupplier, reload: reloadSuppliers } = useCompanyTable<Supplier>('suppliers');
   const { rows: purchaseOrders, loading: poLoading, reload: reloadPurchaseOrders } = useCompanyTable<PurchaseOrder>('purchase_orders');
   const { reload: reloadGrns } = useCompanyTable<Grn>('grns');
   const { rows: poItems, reload: reloadPoItems } = useCompanyTable<PoItem>('po_items');
   // Read-only here: what has been credited back against each purchase, for the bill worksheet.
   const { rows: supplierReturns } = useCompanyTable<{ purchase_order_id: string; total: number }>('purchase_returns');
+  // What each supplier calls a part, kept when a bill line is linked by hand (lib/import-matching.ts).
+  type SupplierPartName = { id: string; supplier: string; name_key: string; product_id: string; supplier_text?: string };
+  const { rows: supplierPartNames, create: createSupplierPartName, update: updateSupplierPartName } = useCompanyTable<SupplierPartName>('supplier_part_names');
 
   // `value` is what a line stores and what the save path matches on, so it stays exactly the
   // label it has always been. The rest is what the picker searches on and what the row shows.
@@ -268,13 +278,26 @@ export default function PurchasesPage() {
   const total = lines.reduce((sum, line) => sum + line.quantity * line.unit_price, 0);
   // Same rule as everywhere else money is taken in — see lib/invoice-totals.ts.
   const paidAmount = amountReceived(paymentStatus, total, amountPaid);
-  const importReviews = importPreview ? reviewImportedLines(importPreview.lines, products, importLinks) : [];
-  const importWarningCount = importReviews.reduce((count, review) => count + review.warnings.length + review.conflicts.length, 0);
-  const importNewPartCount = importReviews.filter((review) => !review.matchedProduct && !review.needsDecision).length;
-  const importUndecidedCount = importReviews.filter((review) => review.needsDecision).length;
-  const importFillCount = importReviews.reduce((count, review) => count + review.fills.length, 0);
-  const importPriceChangeCount = importReviews.filter((review) => review.costDifferencePercent !== null && Math.abs(review.costDifferencePercent) >= 5).length;
-  const importHasInvalidLine = importPreview?.lines.some((line) => !line.description.trim() || !Number.isFinite(line.quantity) || line.quantity <= 0 || !Number.isFinite(line.unit_price) || line.unit_price <= 0) ?? false;
+  const rememberedNames = importPreview ? rememberedNamesFor(supplierPartNames, importPreview.supplier) : undefined;
+  // Each line at its cost with GST (the owner's choice: a part's cost includes the GST paid), which
+  // is what is compared with a part's cost, put into stock and added up (lib/purchase-gst.ts).
+  const importCostedLines = importPreview ? withGstCosts(importPreview.lines, importPreview.gst) : [];
+  const importGstTotals = billGstTotals(importPreview?.lines ?? [], importPreview?.gst ?? { percent: 0, pricesInclude: false });
+  const importReviews = importPreview ? reviewImportedLines(importCostedLines, products, importLinks, rememberedNames) : [];
+  /** "Pick from my parts" on a bill line: links it to the part chosen in the picker. */
+  const pickImportPart = (index: number, label: string) => {
+    const product = products.find((each) => labelOf(each) === label);
+    if (product) setImportLinks((current) => ({ ...current, [index]: product.id }));
+  };
+  // Lines unticked on the review screen are left off the purchase: nothing below counts them.
+  const includedReviews = importReviews.filter((_, index) => !importPreview?.lines[index]?.skip);
+  const importIncludedCount = importPreview ? importPreview.lines.filter((line) => !line.skip).length : 0;
+  const importWarningCount = includedReviews.reduce((count, review) => count + review.warnings.length + review.conflicts.length, 0);
+  const importNewPartCount = includedReviews.filter((review) => !review.matchedProduct && !review.needsDecision).length;
+  const importUndecidedCount = includedReviews.filter((review) => review.needsDecision).length;
+  const importFillCount = includedReviews.reduce((count, review) => count + review.fills.length, 0);
+  const importPriceChangeCount = includedReviews.filter((review) => review.costDifferencePercent !== null && Math.abs(review.costDifferencePercent) >= 5).length;
+  const importHasInvalidLine = importPreview?.lines.some((line) => !line.skip && (!line.description.trim() || !Number.isFinite(line.quantity) || line.quantity <= 0 || !Number.isFinite(line.unit_price) || line.unit_price <= 0)) ?? false;
   const returnableItems = returningOrder ? poItems.filter((item) => item.po_id === returningOrder.id) : [];
   const selectedReturnLines = returnableItems
     .map((item) => ({ item, qty: Number(returnQuantities[item.id] ?? 0) }))
@@ -398,10 +421,23 @@ export default function PurchasesPage() {
       : null);
   };
 
-  async function resolveSupplier(name: string, gstin?: string): Promise<Supplier> {
+  /** The supplier a purchase is for: the one already listed under that name, or a new one. A
+   *  scanned bill's phone, email and GSTIN go on a new supplier, and fill in an existing one's
+   *  blanks (lib/supplier-contact.ts); nothing already typed is replaced. */
+  async function resolveSupplier(name: string, gstin?: string, contact: { phone?: string; email?: string } = {}): Promise<Supplier & { filled?: string[] }> {
     const existing = suppliers.find((s) => s.name.toLowerCase() === name.trim().toLowerCase());
-    if (existing) return existing;
-    return createSupplier({ name: name.trim(), category: '', phone: '', email: '', gstin: gstin?.trim() ?? '', terms: 30, balance: 0 }) as Promise<Supplier>;
+    if (existing) {
+      const fills = contactFills(existing, { ...contact, gstin });
+      if (Object.keys(fills).length === 0) return existing;
+      try {
+        await updateSupplier(existing.id, fills, { reload: false });
+        return { ...existing, ...fills, filled: Object.keys(fills) };
+      } catch (error) {
+        console.error(`Could not fill in ${existing.name}'s details:`, error);
+        return existing;
+      }
+    }
+    return createSupplier({ name: name.trim(), category: '', phone: contact.phone?.trim() ?? '', email: contact.email?.trim() ?? '', gstin: gstin?.trim() ?? '', terms: 30, balance: 0 }) as Promise<Supplier>;
   }
 
   /** Matches a typed line description against an existing part; if nothing matches, auto-creates
@@ -444,6 +480,17 @@ export default function PurchasesPage() {
       || (separatorIndex > 0 ? trimmed.slice(0, separatorIndex).trim() : '');
     const name = separatorIndex > 0 && !documentPartNumber ? trimmed.slice(separatorIndex + 3).trim() : trimmed;
 
+    // A scanned bill that prints an item only as a supplier's code (KRISHNA HYDRAULICS' NOK seal kits:
+    // "JCB-3DX-2021-22-STAB-400/03292-045-065-PR") would make a part named by that code. Read with the
+    // JCB price list in Parts Lookup it becomes "Stabilizer Seal Kit (3DX 2021-22)", part number
+    // 400/03292, with the code kept as an other number (lib/supplier-code-name.ts).
+    const codeOnly = source && looksLikeCodeOnly(name) && (!documentPartNumber || partKey(documentPartNumber) === partKey(name))
+      ? (documentPartNumber || name) : '';
+    const jcbNumber = codeOnly ? jcbNumberIn(codeOnly) : null;
+    const readable = codeOnly && jcbNumber
+      ? nameFromSupplierCode(codeOnly, await referenceFor(activeCompany?.id ?? '', jcbNumber))
+      : null;
+
     // A code already on the shelf means this IS that part, whatever the supplier called it on this
     // document. Reusing it is the whole point of a part number; creating a second part with the
     // same code is how five different things ended up sharing SP-239.
@@ -452,8 +499,8 @@ export default function PurchasesPage() {
     // own, because each brand keeps its own stock and cost.
     // Unless the owner said on the review screen that this is a part not on file yet, such as a new
     // brand of a number already stocked: then it is made, whatever shares its number.
-    if (partNumber && !forceNew) {
-      const sameCode = knownProducts.filter((p) => hasNumber(p, partNumber));
+    for (const number of partNumber && !forceNew ? [partNumber, readable?.partNumber ?? ''].filter(Boolean) : []) {
+      const sameCode = knownProducts.filter((p) => hasNumber(p, number));
       const documentBrand = brandKey(source?.brand);
       const match = documentBrand
         // A part with no brand recorded is taken to be this one rather than made twice.
@@ -468,13 +515,14 @@ export default function PurchasesPage() {
     const created = await createPart({
       companyId: activeCompany?.id ?? '',
       product: {
-        part_number: partNumber,
+        part_number: readable?.partNumber ?? partNumber,
+        ...(readable && codeOnly !== readable.partNumber ? { other_numbers: [codeOnly] } : {}),
         oem_number: (source?.oem_number ?? '').trim(),
         hsn_code: (source?.hsn_code ?? '').trim(),
-        name: name || trimmed,
+        name: readable?.name || name || trimmed,
         brand: (source?.brand ?? '').trim(),
-        category: '',
-        compatibility: '',
+        category: readable?.sealKit ? 'Seals' : '',
+        compatibility: readable?.fits ?? '',
         // Sale price starts equal to cost (0% margin) rather than a guessed markup — an honest
         // placeholder that's obviously not final, editable in Inventory once a real price is set.
         mrp: unitCost,
@@ -630,7 +678,7 @@ export default function PurchasesPage() {
         if (imported.length === 0) {
           throw new Error('No rows with a recognizable description, quantity, or price column were found in this file.');
         }
-        setImportPreview({ fileName: file.name, lines: imported, supplier: guessSupplierFromText(file.name) ?? '', supplierGstin: '', supplierInvoiceNo: '', fileHash: null });
+        setImportPreview({ fileName: file.name, lines: imported.map((line) => ({ ...line, hsn_code: cleanHsnCode(line.hsn_code) })), supplier: guessSupplierFromText(file.name) ?? '', supplierGstin: '', supplierPhone: '', supplierEmail: '', supplierInvoiceNo: '', fileHash: null, gst: { percent: 0, pricesInclude: false }, billTotal: null });
       } else if (isScannableFile(file)) {
         // Content-based, not filename-based, so the exact same invoice can't be scanned or
         // recorded twice even under a renamed/re-saved copy — checked server-side before this
@@ -647,6 +695,9 @@ export default function PurchasesPage() {
         // refused outright.
         let base64: string;
         let mimeType: string;
+        // A PDF is also sent as pictures of its pages, so the backup AIs can read it when Google
+        // is busy (lib/scan-pages.ts). The PDF itself is what is kept as the bill.
+        let pages: PageImage[] = [];
         if (file.type === 'application/pdf') {
           // A PDF can't be redrawn through a canvas the way an image can, so there is nothing to
           // shrink — say so plainly instead of letting it fail with an unexplained error.
@@ -657,6 +708,7 @@ export default function PurchasesPage() {
           }
           base64 = await fileToBase64(file);
           mimeType = file.type;
+          pages = await pdfPageImages(file, base64.length);
         } else {
           ({ base64, mimeType } = await resizeImageForUpload(file, { maxDimension: DOCUMENT_SCAN_DIMENSION }));
         }
@@ -664,11 +716,13 @@ export default function PurchasesPage() {
         const res = await fetch('/api/purchases/import-scan', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ base64, mimeType, fileHash, fileName: file.name, companyId: activeCompany?.id }),
+          body: JSON.stringify({ base64, mimeType, pages, fileHash, fileName: file.name, companyId: activeCompany?.id }),
         });
-        const data = (await parseJsonOrThrow(res, 'Failed to scan document.')) as { items?: unknown; supplier_name?: string; supplier_gstin?: string; supplier_invoice_no?: string };
+        const data = (await parseJsonOrThrow(res, 'Failed to scan document.')) as { items?: unknown; supplier_name?: string; supplier_gstin?: string; supplier_phone?: string; supplier_email?: string; supplier_invoice_no?: string; bill_gst_percent?: unknown; prices_include_gst?: unknown; bill_total?: unknown; bill_discount?: unknown; other_charges?: unknown };
 
-        const items: ImportedLine[] = Array.isArray(data.items) ? data.items : [];
+        // HSN codes as digits only ("8431.49.90" → 84314990), so they are saved the way GST wants.
+        const items: ImportedLine[] = Array.isArray(data.items) ? (data.items as ImportedLine[]).map((line) => ({ ...line, hsn_code: cleanHsnCode(line.hsn_code), gst_percent: cleanGstPercent(line.gst_percent), discount_percent: scannedLineDiscount(line) })) : [];
+        const printedTotal = Number(data.bill_total);
         if (items.length === 0) {
           throw new Error('No line items could be read from this document.');
         }
@@ -677,8 +731,13 @@ export default function PurchasesPage() {
           lines: items,
           supplier: guessSupplierFromText(data.supplier_name) ?? '',
           supplierGstin: typeof data.supplier_gstin === 'string' ? data.supplier_gstin : '',
+          supplierPhone: cleanScannedPhone(data.supplier_phone),
+          supplierEmail: cleanScannedEmail(data.supplier_email),
           supplierInvoiceNo: typeof data.supplier_invoice_no === 'string' ? data.supplier_invoice_no.trim() : '',
           fileHash,
+          // The GST the bill charges, and whether its rates include it (lib/purchase-gst.ts).
+          gst: scannedBillGst({ ...data, items }),
+          billTotal: Number.isFinite(printedTotal) && printedTotal > 0 ? printedTotal : null,
         });
       } else {
         throw new Error('Unsupported file type. Upload a CSV/Excel file, or a PDF/photo of a supplier document.');
@@ -697,10 +756,15 @@ export default function PurchasesPage() {
       setImportError('Fix every highlighted row before recording: each item needs a description, quantity, and unit cost greater than zero.');
       return;
     }
+    if (importIncludedCount === 0) {
+      setImportError('Tick at least one item to add.');
+      return;
+    }
     setConfirmingImport(true);
     try {
-      const supplierRow = await resolveSupplier(importPreview.supplier, importPreview.supplierGstin);
-      const importedTotal = importPreview.lines.reduce((sum, line) => sum + line.quantity * line.unit_price, 0);
+      const supplierRow = await resolveSupplier(importPreview.supplier, importPreview.supplierGstin, { phone: importPreview.supplierPhone, email: importPreview.supplierEmail });
+      // The total with GST: what the bill asks for, and what is owed to the supplier.
+      const importedTotal = importGstTotals.total;
 
       const knownProducts = [...products];
       const items = [];
@@ -709,19 +773,21 @@ export default function PurchasesPage() {
       const enrichments: { product: MatchableProduct; fills: Record<string, string | number | string[]> }[] = [];
 
       for (const [index, line] of importPreview.lines.entries()) {
-        if (!line.description.trim()) continue;
+        if (line.skip || !line.description.trim()) continue;
 
         // Whatever the review screen concluded — an identifier match, the owner's own Link
         // decision, or nothing — is what gets recorded. Only genuinely unmatched lines create a
         // new part, and that new part now carries the document's real identifiers.
         const review = importReviews[index];
+        // This line at its cost with GST: what goes into stock and onto a new part.
+        const costed = importCostedLines[index] ?? line;
         const matchedProduct = review?.matchedProduct
           // false: this description is raw AI-scanned invoice text, not a manually-typed
           // "part number - name" pair — see resolveProduct's own comment for why that matters.
-          ?? await resolveProduct(line.description, line.unit_price, knownProducts, false, line, importLinks[index] === NEW_PART);
+          ?? await resolveProduct(line.description, costed.unit_price, knownProducts, false, costed, importLinks[index] === NEW_PART);
 
         if (review?.matchedProduct) {
-          const plan = planFieldUpdates(line, review.matchedProduct);
+          const plan = planFieldUpdates(costed, review.matchedProduct);
           if (Object.keys(plan.fills).length) enrichments.push({ product: review.matchedProduct, fills: plan.fills });
         }
 
@@ -730,8 +796,8 @@ export default function PurchasesPage() {
           part_number: matchedProduct?.part_number ?? '',
           name: matchedProduct?.name ?? line.description,
           qty: line.quantity,
-          unit_cost: line.unit_price,
-          line_total: line.quantity * line.unit_price,
+          unit_cost: costed.unit_price,
+          line_total: Math.round(line.quantity * costed.unit_price * 100) / 100,
         });
       }
 
@@ -748,6 +814,9 @@ export default function PurchasesPage() {
         sourceFileHash: importPreview.fileHash,
         supplierInvoiceNo: importPreview.supplierInvoiceNo,
         money: importMoney,
+        // Recorded on the purchase for the GST return, though the costs above already include it.
+        gstRate: purchaseGstRate(importPreview.lines, importPreview.gst),
+        gstAmount: importGstTotals.gst,
       });
 
       // The purchase is now safely recorded, so fill in what this document taught us about parts
@@ -771,11 +840,38 @@ export default function PurchasesPage() {
         }
       }
 
+      // Lines linked by hand teach the ERP this supplier's name for the part, so their next bill
+      // matches it by itself. Not fatal: the purchase is already recorded.
+      let remembered = 0;
+      for (const [index, line] of importPreview.lines.entries()) {
+        if (line.skip) continue;
+        const productId = importLinks[index];
+        const key = supplierNameKey(line.description);
+        if (!productId || productId === NEW_PART || !key) continue;
+        const existing = supplierPartNames.find((row) => normalizeImportText(row.supplier) === normalizeImportText(supplierRow.name) && row.name_key === key);
+        try {
+          if (existing && existing.product_id !== productId) await updateSupplierPartName(existing.id, { product_id: productId, supplier_text: line.description.trim().slice(0, 300) });
+          else if (!existing) await createSupplierPartName({ supplier: supplierRow.name, name_key: key, supplier_text: line.description.trim().slice(0, 300), product_id: productId });
+          if (!existing || existing.product_id !== productId) remembered += 1;
+        } catch (error) {
+          console.error(`Could not remember ${supplierRow.name}'s name "${line.description}":`, error);
+        }
+      }
+
       await Promise.all([reloadPurchaseOrders(), reloadPoItems(), reloadGrns(), reloadSuppliers(), reloadProducts()]);
 
       const enrichedNote = enriched > 0 ? ` Filled in missing details on ${enriched} existing part${enriched === 1 ? '' : 's'}.` : '';
       const failureNote = enrichFailures > 0 ? ` ${enrichFailures} part${enrichFailures === 1 ? '' : 's'} could not be updated — check them in Stock.` : '';
-      setFeedback(`${po.id} recorded from ${importPreview.fileName} — ${items.length} item(s), ₹${importedTotal.toLocaleString()} from ${supplierRow.name}.${enrichedNote}${failureNote}`);
+      const contactLabels: Record<string, string> = { phone: 'phone', email: 'email', gstin: 'GSTIN' };
+      const filledLabels = (supplierRow.filled ?? []).map((key) => contactLabels[key] ?? key);
+      const filledText = filledLabels.length > 1 ? `${filledLabels.slice(0, -1).join(', ')} and ${filledLabels[filledLabels.length - 1]}` : filledLabels[0] ?? '';
+      const contactNote = filledText ? ` Added ${filledText} to ${supplierRow.name} from the bill.` : '';
+      const rememberedNote = remembered > 0 ? ` Remembered ${supplierRow.name}'s name for ${remembered} part${remembered === 1 ? '' : 's'}, so their next bill matches by itself.` : '';
+      const leftOff = importPreview.lines.length - importIncludedCount;
+      const leftOffNote = leftOff > 0 ? ` ${leftOff} item${leftOff === 1 ? '' : 's'} on the bill left off, as you chose.` : '';
+      const gstNote = importGstTotals.gst > 0 ? ` (including ₹${importGstTotals.gst.toLocaleString('en-IN')} GST)` : '';
+      const freightNote = importGstTotals.separateFreight > 0 ? ` ₹${importGstTotals.separateFreight.toLocaleString('en-IN')} freight paid separately was added to the parts' cost, not to what you owe ${supplierRow.name}.` : '';
+      setFeedback(`${po.id} recorded from ${importPreview.fileName} — ${items.length} item(s), ₹${importedTotal.toLocaleString('en-IN')}${gstNote} from ${supplierRow.name}.${freightNote}${leftOffNote}${enrichedNote}${contactNote}${rememberedNote}${failureNote}`);
       setImportPreview(null);
       setImportLinks({});
       setActiveTab('purchases');
@@ -885,7 +981,7 @@ export default function PurchasesPage() {
   const pagePaid = pagedOrders.reduce((sum, po) => sum + Number(po.paid || 0), 0);
 
 
-  const importedPreviewTotal = importPreview ? importPreview.lines.reduce((sum, line) => sum + line.quantity * line.unit_price, 0) : 0;
+  const importedPreviewTotal = importGstTotals.total;
   const importPaidAmount = amountReceived(importPaymentStatus, importedPreviewTotal, importAmountPaid);
 
   return (
@@ -1095,8 +1191,8 @@ export default function PurchasesPage() {
           importPreview={importPreview} setImportPreview={setImportPreview}
           importedPreviewTotal={importedPreviewTotal} importReviews={importReviews}
           updateImportedLine={updateImportedLine}
-          importLinks={importLinks} setImportLinks={setImportLinks}
-          importNewPartCount={importNewPartCount} importPriceChangeCount={importPriceChangeCount}
+          importLinks={importLinks} setImportLinks={setImportLinks} onPickPart={pickImportPart}
+          importNewPartCount={importNewPartCount} importIncludedCount={importIncludedCount} importPriceChangeCount={importPriceChangeCount}
           importWarningCount={importWarningCount} importUndecidedCount={importUndecidedCount}
           importFillCount={importFillCount} importHasInvalidLine={importHasInvalidLine}
           importPaymentStatus={importPaymentStatus} setImportPaymentStatus={setImportPaymentStatus}

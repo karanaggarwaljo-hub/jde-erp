@@ -38,6 +38,10 @@ export interface AiProvider {
   /** Asked only after every other provider, and never rotated to go first (generate.ts), even
    *  when the configured order leaves it out. For a provider kept for when the others are spent. */
   readonly backupOnly?: boolean;
+  /** Paid, and so always asked first when configured (Claude, lib/ai/providers/anthropic.ts):
+   *  never rotated away from the front, and put there even when an order set before it existed
+   *  (AI_PROVIDER_ORDER) leaves it out. The free providers behind it are its backups. */
+  readonly leads?: boolean;
   generateJson(request: AiJsonRequest, signal: AbortSignal): Promise<AiProviderResult>;
 }
 

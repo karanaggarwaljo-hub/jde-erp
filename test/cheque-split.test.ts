@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chequeProblem, chequesTotal, nextNumber, planCheques, spacedDates, splitAmount } from '../lib/cheque-split';
+import { chequeProblem, chequesTotal, nextChequeDate, nextNumber, planCheques, spacedDates, splitAmount } from '../lib/cheque-split';
 
 test('an amount splits into equal whole-rupee cheques, the last taking what is left', () => {
   assert.deepEqual(splitAmount(100000, 3), [33333, 33333, 33334]);
@@ -26,6 +26,25 @@ test('the next leaf number keeps its leading zeros', () => {
   assert.equal(nextNumber('SBI-0099'), 'SBI-0100');
   assert.equal(nextNumber(''), '');
   assert.equal(nextNumber('ABC'), '');
+});
+
+test('adding a cheque honours the same-date option, month ends and manual dates', () => {
+  const rows = planCheques(200, 2, '2028-01-31', 'month', []);
+  assert.equal(rows[1].date, '2028-02-29');
+  assert.equal(nextChequeDate(rows, 'month', ''), '2028-03-31');
+  assert.equal(nextChequeDate(rows, 'same', ''), '2028-02-29');
+  rows[1].date = '2028-02-10';
+  assert.equal(nextChequeDate(rows, 'month', ''), '2028-03-10');
+  assert.equal(nextChequeDate(rows, 'week', ''), '2028-02-17');
+  assert.equal(nextChequeDate([], 'month', '2028-01-15'), '2028-01-15');
+});
+
+test('an impossible cheque date cannot silently become a date in the following month', () => {
+  const row = { no: '1', amount: '100', date: '2027-02-29' };
+  assert.match(chequeProblem([row], 100) ?? '', /needs the date/);
+  assert.deepEqual(spacedDates(row.date, 2, 'week'), ['', '']);
+  assert.deepEqual(spacedDates('2026-13-01', 2, 'month'), ['', '']);
+  assert.equal(chequeProblem([{ ...row, date: '2028-02-29' }], 100), null);
 });
 
 test('a plan uses the cheque book’s free leaves, then counts on from the last one', () => {

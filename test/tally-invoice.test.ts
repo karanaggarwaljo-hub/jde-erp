@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PART_NUMBER_CHOICES, amountInWords, buildTallyInvoice, paymentTerms, indianAmount, printedPartNumber, rupeesInWords, stateOfGstin, tallyDate, type TallyItemInput, type TallyInvoiceInput } from '../lib/tally-invoice';
+import { PART_NUMBER_CHOICES, amountInWords, buildTallyInvoice, paymentTerms, indianAmount, printedPartNumber, rupeesInWords, stateOfGstin, tallyDate, type TallyItemInput, type TallyInvoiceInput, isIfsc } from '../lib/tally-invoice';
 
 const COMPANY = { name: 'Jai Durga Enterprises', address: 'Shop 12, Industrial Area, Mohali', gstin: '03ABCDE1234F1Z5', contact_phone: '98140 00000' };
 const invoice = (overrides: Partial<TallyInvoiceInput> = {}): TallyInvoiceInput => ({
@@ -47,7 +47,20 @@ test('a sale inside the state splits the tax into CGST and SGST, and the HSN sum
   assert.equal(doc.itemsTotal, '1,500.00');
   assert.equal(doc.details[2][0], 'Payment Terms');
   assert.equal(doc.details[2][1], 'Credit');
-  assert.ok(!('bank' in doc) && !('pan' in doc.seller), 'no PAN or bank details: the owner left them off');
+  assert.ok(!('pan' in doc.seller), 'no PAN: the owner left it off');
+  assert.equal(doc.bank, null, 'no bank details until an account number is filled in');
+});
+
+/** The owner, December 2026: "in the bill format I want to add the bank detail of our shop". */
+test('the shop\'s bank details print on the bill once an account number is filled in', () => {
+  const company = { ...COMPANY, bank_name: 'State Bank of India', bank_account_no: '1234 5678 901', bank_ifsc: 'sbin0001234', bank_branch: 'Sector 17' };
+  const doc = buildTallyInvoice({ invoice: invoice(), items: [item()], company, customer: null });
+  assert.deepEqual(doc.bank, { holder: COMPANY.name, bank: 'State Bank of India', account: '12345678901', ifsc: 'SBIN0001234', branch: 'Sector 17' });
+  assert.equal(buildTallyInvoice({ invoice: invoice(), items: [item()], company: { ...company, bank_account_no: '  ' }, customer: null }).bank, null);
+  assert.ok(isIfsc('SBIN0001234'));
+  assert.ok(isIfsc('hdfc0abc123'));
+  assert.ok(!isIfsc('SBIN1001234'));
+  assert.ok(!isIfsc('SBIN000123'));
 });
 
 test('a buyer in another state is charged IGST; a counter sale with no GSTIN is in the seller\'s state', () => {

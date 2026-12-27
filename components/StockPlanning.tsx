@@ -23,8 +23,10 @@ import {
   addLine,
   addSuggestions,
   cleanQty,
+  commonSupplier,
+  tickedLines,
   COVER_CHOICES,
-  readSavedSheet,
+  startingSheet,
   sheetSuppliers,
   sheetText,
   suggestedLines,
@@ -43,7 +45,9 @@ export type PurchaseDraft = { companyId: string; supplier: string; lines: Array<
 const rupees = (value: number) => `₹${Math.round(value).toLocaleString('en-IN')}`;
 const COVER_KEY = 'jde-requirement-cover-days';
 const DEAD_KEY = 'jde-stock-planning-dead-days';
-const sheetKey = (companyId: string) => `jde-requirement-sheet:${companyId}`;
+const sheetKey = (companyId: string) => `jde-requirement-sheet-v2:${companyId}`;
+// The key an untouched sheet's auto-filled list was kept under before the sheet started empty.
+const olderSheetKey = (companyId: string) => `jde-requirement-sheet:${companyId}`;
 const DEAD_CHOICES = [{ days: 60, label: '2 months' }, { days: 90, label: '3 months' }, { days: 180, label: '6 months' }];
 const ALL = '__all__';
 
@@ -69,8 +73,8 @@ const PRINT_CSS = `
 
 /**
  * Stock Planning: the requirement sheet — what to order, how many and from whom — in one list that
- * starts filled with what is running low and can be added to, changed and printed, sent as a
- * message, or turned into a purchase (lib/requirement-sheet.ts). And what is not selling, with the
+ * starts empty and holds the parts the owner adds (or "Add what is running low"), and can be
+ * changed and printed, sent as a message, or turned into a purchase (lib/requirement-sheet.ts). And what is not selling, with the
  * money tied up in it.
  */
 export default function StockPlanning() {
@@ -86,6 +90,8 @@ export default function StockPlanning() {
   const [deadDays, setDeadDays] = useState(DEFAULT_PLAN_SETTINGS.deadDays);
   const [lines, setLines] = useState<SheetLine[] | null>(null);
   const [supplierFilter, setSupplierFilter] = useState(ALL);
+  // Who the ticked parts are ordered from, when they don't all name the same supplier.
+  const [orderFrom, setOrderFrom] = useState('');
   const [notice, setNotice] = useState('');
   const photoFor = usePartPhotos();
 
@@ -124,18 +130,27 @@ export default function StockPlanning() {
   // Everything the suggestions are worked out from, so the first sheet is not filled from half the data.
   const loading = productsLoading || invoicesLoading || itemsLoading || batchesLoading || purchasesLoading;
 
-  // The sheet is kept in this browser between visits, per company. Until it is first changed it is
-  // simply what is running low, worked out live, so it can never be filled from half-loaded data.
+  // The sheet is kept in this browser between visits, per company. It starts empty: only the parts
+  // the owner adds are on it (lib/requirement-sheet.ts startingSheet, which also carries over the
+  // ticked parts of a sheet kept before it started empty).
   const companyId = activeCompany?.id ?? null;
   useEffect(() => {
     if (!companyId) return;
-    let saved: SheetLine[] | null = null;
-    try { saved = readSavedSheet(localStorage.getItem(sheetKey(companyId))); } catch { /* none */ }
-    const timer = setTimeout(() => setLines(saved), 0);
+    let start: SheetLine[] = [];
+    try {
+      const saved = localStorage.getItem(sheetKey(companyId));
+      const older = localStorage.getItem(olderSheetKey(companyId));
+      start = startingSheet(saved, older);
+      if (saved === null && older !== null) {
+        localStorage.setItem(sheetKey(companyId), JSON.stringify(start));
+        localStorage.removeItem(olderSheetKey(companyId));
+      }
+    } catch { /* private window: an empty sheet */ }
+    const timer = setTimeout(() => setLines(start), 0);
     return () => clearTimeout(timer);
   }, [companyId]);
 
-  const sheet = useMemo(() => lines ?? suggestions, [lines, suggestions]);
+  const sheet = useMemo(() => lines ?? [], [lines]);
   const change = (next: SheetLine[]) => {
     setLines(next);
     setNotice('');
@@ -144,14 +159,22 @@ export default function StockPlanning() {
   const setQty = (partId: string, qty: number) => change(sheet.map((line) => (line.partId === partId ? { ...line, qty: cleanQty(qty) } : line)));
   const setSupplier = (partId: string, supplier: string) => change(sheet.map((line) => (line.partId === partId ? { ...line, supplier } : line)));
   const remove = (partId: string) => change(sheet.filter((line) => line.partId !== partId));
+  const setTicked = (partId: string, ticked: boolean) => change(sheet.map((line) => (line.partId === partId ? { ...line, skip: !ticked } : line)));
 
   const suppliersOnSheet = sheetSuppliers(sheet);
   const filter = supplierFilter !== ALL && suppliersOnSheet.includes(supplierFilter) ? supplierFilter : ALL;
   const shown = filter === ALL ? sheet : sheet.filter((line) => line.supplier.trim() === filter);
   const newSuggestions = suggestions.filter((line) => !sheet.some((existing) => existing.partId === line.partId)).length;
-  const estimate = shown.reduce((total, line) => total + line.qty * (plansById.get(line.partId)?.lastCost ?? 0), 0);
-  // The one supplier a purchase can be made for: the one picked, or the only one on the sheet.
-  const purchaseSupplier = filter !== ALL ? filter : suppliersOnSheet.length === 1 ? suppliersOnSheet[0] : null;
+  // What goes into this order: the ticked parts among those shown.
+  const ordered = tickedLines(shown);
+  const estimate = ordered.reduce((total, line) => total + line.qty * (plansById.get(line.partId)?.lastCost ?? 0), 0);
+  // Who the purchase is made with: the supplier typed in "Order from", or the one every ticked part names.
+  const sameSupplier = commonSupplier(ordered);
+  const purchaseSupplier = orderFrom.trim() || sameSupplier;
+  const setAllTicked = (ticked: boolean) => {
+    const ids = new Set(shown.map((line) => line.partId));
+    change(sheet.map((line) => (ids.has(line.partId) ? { ...line, skip: !ticked } : line)));
+  };
 
   // Each part's label, unique even for one part kept in two brands; Purchases matches the draft's
   // lines back to their parts by it (lib/trade-history.ts partLabeler).
@@ -175,7 +198,7 @@ export default function StockPlanning() {
   };
 
   const company = activeCompany?.name ?? '';
-  const text = sheetText({ company, date: tallyDate(today), supplier: filter !== ALL ? filter || 'No supplier' : undefined, lines: shown });
+  const text = sheetText({ company, date: tallyDate(today), supplier: purchaseSupplier || (filter !== ALL ? filter || 'No supplier' : undefined), lines: ordered });
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
@@ -187,8 +210,8 @@ export default function StockPlanning() {
   const whatsapp = () => window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
 
   const makePurchase = () => {
-    if (!activeCompany || purchaseSupplier === null) return;
-    const draftLines = sheet.filter((line) => line.supplier.trim() === purchaseSupplier);
+    if (!activeCompany || !purchaseSupplier || ordered.length === 0) return;
+    const draftLines = ordered;
     const draft: PurchaseDraft = {
       companyId: activeCompany.id,
       supplier: purchaseSupplier,
@@ -268,24 +291,32 @@ export default function StockPlanning() {
             {shown.length === 0 ? (
               <div className="empty-state">
                 <div className="empty-state-icon"><ClipboardList size={22} /></div>
-                <p className="empty-state-title">The sheet is empty</p>
+                <p className="empty-state-title">Nothing on the list yet</p>
                 <p className="empty-state-desc">
-                  Add parts with the box above{suggestions.length > 0 ? ', or press "Add what is running low"' : ''}.
-                  {suggestions.length === 0 && ' Nothing is running low right now.'}
+                  Type a part name or number in the box above to add what you want to order.
+                  {suggestions.length > 0 ? ` To see the ${suggestions.length} part${suggestions.length === 1 ? '' : 's'} out of stock or running low, press "Add what is running low".` : ' Nothing is running low right now.'}
                 </p>
               </div>
             ) : (
               <div className="table-wrap">
                 <table className="erp-table">
                   <thead>
-                    <tr><th style={{ width: 36 }}>#</th><th>Part</th><th className="text-right">In stock</th><th className="text-right">Sold last month</th><th className="text-right" style={{ width: 150 }}>Order</th><th>Supplier</th><th style={{ width: 40 }} /></tr>
+                    <tr>
+                      <th style={{ width: 40 }}>
+                        <input type="checkbox" aria-label="Order every part shown" title="Tick or untick every part" checked={ordered.length === shown.length}
+                          ref={(box) => { if (box) box.indeterminate = ordered.length > 0 && ordered.length < shown.length; }}
+                          onChange={(event) => setAllTicked(event.target.checked)} />
+                      </th>
+                      <th style={{ width: 36 }}>#</th><th>Part</th><th className="text-right">In stock</th><th className="text-right">Sold last month</th><th className="text-right" style={{ width: 150 }}>Order</th><th>Supplier</th><th style={{ width: 40 }} />
+                    </tr>
                   </thead>
                   <tbody>
                     {shown.map((line, index) => {
                       const plan = plansById.get(line.partId);
                       const onHand = plan?.onHand ?? 0;
                       return (
-                        <tr key={line.partId}>
+                        <tr key={line.partId} data-testid={`req-line-${line.partId}`} style={line.skip ? { opacity: 0.5 } : undefined}>
+                          <td><input type="checkbox" aria-label={`Order ${line.name}`} checked={!line.skip} onChange={(event) => setTicked(line.partId, event.target.checked)} /></td>
                           <td className="text-muted">{index + 1}</td>
                           <td><div style={{ fontWeight: 600 }}>{line.name}</div>{line.partNumber && <span className="pn-chip">{line.partNumber}</span>}</td>
                           <td className={`text-right ${onHand <= 0 ? 'text-danger font-semibold' : ''}`}>{onHand <= 0 ? 'Out' : onHand}</td>
@@ -314,15 +345,23 @@ export default function StockPlanning() {
 
             {shown.length > 0 && (
               <div className="card-header" style={{ borderTop: '1px solid var(--line)', flexWrap: 'wrap', gap: 10 }}>
-                <p className="text-sm text-muted" style={{ margin: 0 }}>
-                  {shown.length} part{shown.length === 1 ? '' : 's'} · {shown.reduce((sum, line) => sum + line.qty, 0)} pcs{estimate > 0 ? ` · about ${rupees(estimate)} at the last price paid` : ''}
+                <p className="text-sm text-muted" style={{ margin: 0 }} data-testid="req-summary">
+                  {ordered.length === shown.length
+                    ? `${ordered.length} part${ordered.length === 1 ? '' : 's'}`
+                    : `${ordered.length} of ${shown.length} parts ticked`}
+                  {' · '}{ordered.reduce((sum, line) => sum + line.qty, 0)} pcs{estimate > 0 ? ` · about ${rupees(estimate)} at the last price paid` : ''}
                 </p>
-                <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.print()}><Printer size={14} /> Print</button>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={whatsapp}><MessageCircle size={14} /> WhatsApp</button>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={copy}><Copy size={14} /> Copy</button>
-                  <button type="button" className="btn btn-primary btn-sm" onClick={makePurchase} disabled={purchaseSupplier === null || purchaseSupplier === ''}
-                    title={purchaseSupplier === null ? 'Choose one supplier in "Show" first' : purchaseSupplier === '' ? 'Type a supplier for these parts first' : `Opens a new purchase from ${purchaseSupplier} with these parts filled in`}>
+                <div className="flex gap-2 items-center" style={{ flexWrap: 'wrap' }}>
+                  <label className="flex items-center gap-2 text-sm" htmlFor="order-from">
+                    <span className="text-muted">Order from</span>
+                    <input id="order-from" className="form-input" list="requirement-suppliers" style={{ width: 170 }}
+                      placeholder={sameSupplier || 'Choose a supplier'} value={orderFrom} onChange={(event) => setOrderFrom(event.target.value)} />
+                  </label>
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={ordered.length === 0} onClick={() => window.print()}><Printer size={14} /> Print</button>
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={ordered.length === 0} onClick={whatsapp}><MessageCircle size={14} /> WhatsApp</button>
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={ordered.length === 0} onClick={copy}><Copy size={14} /> Copy</button>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={makePurchase} disabled={ordered.length === 0 || !purchaseSupplier}
+                    title={ordered.length === 0 ? 'Tick the parts to order first' : !purchaseSupplier ? 'Type or choose who to order from in "Order from"' : `Opens a new purchase from ${purchaseSupplier} with the ticked parts filled in`}>
                     <ShoppingCart size={14} /> Make purchase{purchaseSupplier ? ` from ${purchaseSupplier}` : ''}
                   </button>
                 </div>
@@ -384,18 +423,18 @@ export default function StockPlanning() {
       <div className="req-print">
         <h2>{company}</h2>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
-          <b>Requirement Sheet{filter !== ALL ? ` - ${filter || 'No supplier'}` : ''}</b>
+          <b>Requirement Sheet{purchaseSupplier ? ` - ${purchaseSupplier}` : filter !== ALL ? ` - ${filter || 'No supplier'}` : ''}</b>
           <span>Date: {tallyDate(today)}</span>
         </div>
         <table>
           <thead><tr><th style={{ width: 34 }}>Sr.</th><th style={{ width: 120 }}>Part No.</th><th>Description</th><th className="r" style={{ width: 60 }}>Qty</th>{filter === ALL && <th style={{ width: 140 }}>Supplier</th>}<th style={{ width: 120 }}>Remarks</th></tr></thead>
           <tbody>
-            {shown.map((line, index) => (
+            {ordered.map((line, index) => (
               <tr key={line.partId}><td>{index + 1}</td><td>{line.partNumber}</td><td>{line.name}</td><td className="r">{line.qty}</td>{filter === ALL && <td>{line.supplier}</td>}<td /></tr>
             ))}
           </tbody>
         </table>
-        <p style={{ marginTop: 8 }}>Total: {shown.length} item{shown.length === 1 ? '' : 's'}, {shown.reduce((sum, line) => sum + line.qty, 0)} pcs</p>
+        <p style={{ marginTop: 8 }}>Total: {ordered.length} item{ordered.length === 1 ? '' : 's'}, {ordered.reduce((sum, line) => sum + line.qty, 0)} pcs</p>
       </div>
     </div>
   );

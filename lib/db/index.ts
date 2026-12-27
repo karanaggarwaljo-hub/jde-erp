@@ -1,13 +1,18 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
 import { BACKUP_TABLES, TABLES, isWritableTable, type TableName } from './schema';
-import { partPhotoPath } from '../part-photos';
+import { photoExtension, ownPhotoPath, productPhotoPath, type PhotoSource } from '../part-photos';
+export { isSupportedCatalogImageType } from '../part-photos';
 import { shopDay } from '../logbook';
+import { buildChequeForecast, forecastHistory, unregisteredOut, type ChequeForecast, type ForecastRows, type PendingSource } from '../cheque-forecast';
+import type { ChequeRow } from '../cheques';
 import type { StartFreshCounts } from '../start-fresh';
 import { listingFitment, type PartFitmentResult } from '../part-fitment';
 import { publicPhotos } from '../blog';
 import { formatLabel } from '../blog-formats';
 import type { SiteHit, VisitRow } from '../site-visits';
+import { searchKeyFor, type ReferencePart, type ReferenceRecord } from '../reference-parts';
+import { partType } from '../part-types';
 
 export type { TableName };
 
@@ -723,6 +728,18 @@ export async function savePurchase(input: SavePurchaseInput): Promise<Record<str
   return data as Record<string, unknown>;
 }
 
+/** Records the GST on a purchase (its rate and amount), for the GST return. Kept out of
+ *  jde_save_purchase so that function's signature stays as it is: the total and the stock costs,
+ *  which are what money and stock depend on, are already saved by then, and already include it. */
+export async function setPurchaseGst(companyId: string, poId: string, gstRate: number | null, gstAmount: number): Promise<void> {
+  const { error } = await getClient()
+    .from('jde_purchase_orders')
+    .update({ gst_rate: gstRate, gst_amount: gstAmount })
+    .eq('company_id', companyId)
+    .eq('id', poId);
+  if (error) throw error;
+}
+
 export type RecordPurchasePaymentInput = {
   companyId: string;
   poId: string;
@@ -1106,32 +1123,15 @@ export async function getCompanyPublicContact(companyId: string): Promise<{ cont
 }
 
 const CATALOG_IMAGE_BUCKET = 'jde-catalog-images';
-const CATALOG_IMAGE_EXTENSIONS: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-};
 
-export function isSupportedCatalogImageType(mimeType: string): boolean {
-  return mimeType in CATALOG_IMAGE_EXTENSIONS;
-}
-
-/** Uploads/replaces the one approved image for a catalog row (service-role only — the bucket
- *  has no client-writable storage.objects policy, matching every other write path in this app)
- *  and returns its public URL. Path is keyed by catalogId only, so re-uploading always replaces
- *  the current image; switching image format on a re-upload leaves the old-extension file
- *  orphaned in storage (harmless — not linked from anywhere once image_url is overwritten). */
-export async function uploadCatalogImage(catalogId: string, base64: string, mimeType: string): Promise<string> {
-  const ext = CATALOG_IMAGE_EXTENSIONS[mimeType];
-  if (!ext) throw new Error('Unsupported image type — please use JPEG, PNG, or WebP.');
-  const path = `${catalogId}.${ext}`;
-  const buffer = Buffer.from(base64, 'base64');
-  const { error } = await getClient()
-    .storage.from(CATALOG_IMAGE_BUCKET)
-    .upload(path, buffer, { contentType: mimeType, upsert: true });
+/** Store first, then switch the database pointer. A failed save cannot
+ * overwrite the picture already shown on the website. */
+export async function uploadProductPhoto(source: PhotoSource, base64: string, mimeType: string) {
+  const path = productPhotoPath(source, mimeType);
+  const bucket = getClient().storage.from(CATALOG_IMAGE_BUCKET);
+  const { error } = await bucket.upload(path, Buffer.from(base64, 'base64'), { contentType: mimeType, upsert: false });
   if (error) throw error;
-  const { data } = getClient().storage.from(CATALOG_IMAGE_BUCKET).getPublicUrl(path);
-  return data.publicUrl;
+  return { url: bucket.getPublicUrl(path).data.publicUrl, path };
 }
 
 /** Where daily database snapshots live. Deliberately a PRIVATE bucket, unlike jde-catalog-images
@@ -1419,7 +1419,7 @@ export async function getPartOverviewRows(companyId: string, productId: string):
     lines,
     client.from('jde_po_items').select('*').eq('company_id', companyId).eq('product_id', productId),
     client.from('jde_sales_return_items').select('*').eq('company_id', companyId).eq('product_id', productId),
-    client.from('jde_catalog_products').select('erp_product_id, image_url, image_status, publication_status, updated_at, compatibility').eq('company_id', companyId).eq('erp_product_id', productId),
+    client.from('jde_catalog_products').select('id, erp_product_id, image_url, image_status, publication_status, updated_at, compatibility').eq('company_id', companyId).eq('erp_product_id', productId),
   ]);
   for (const result of [product, products, layers, invoiceItems, poItems, returnItems, catalogRows]) {
     if (result.error) throw result.error;
@@ -1462,8 +1462,7 @@ export async function getPartOverviewRows(companyId: string, productId: string):
  *  never keeps showing it. The post is not changed here: the Blog screen saves the address into
  *  the post's photo slot, as an ordinary audited edit. */
 export async function uploadBlogPhoto(companyId: string, postId: string, base64: string, mimeType: string): Promise<string> {
-  const ext = CATALOG_IMAGE_EXTENSIONS[mimeType];
-  if (!ext) throw new Error('Please use a JPEG, PNG or WebP photo.');
+  const ext = photoExtension(mimeType);
   const safe = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '');
   const path = `blog-photos/${safe(companyId)}/${safe(postId)}-${Date.now()}.${ext}`;
   const { error } = await getClient()
@@ -1473,37 +1472,28 @@ export async function uploadBlogPhoto(companyId: string, postId: string, base64:
   return getClient().storage.from(CATALOG_IMAGE_BUCKET).getPublicUrl(path).data.publicUrl;
 }
 
-/** Stores the owner's own photo of a part in the catalog's public bucket, under part-photos/, and
- *  returns where it went. A new file every time — see partPhotoPath — so a browser that cached the
- *  old photo never keeps showing it. */
-export async function uploadPartPhoto(companyId: string, productId: string, base64: string, mimeType: string): Promise<{ url: string; path: string }> {
-  if (!isSupportedCatalogImageType(mimeType)) throw new Error('Please use a JPEG, PNG or WebP photo.');
-  const path = partPhotoPath(companyId, productId, mimeType, Date.now());
-  const { error } = await getClient()
-    .storage.from(CATALOG_IMAGE_BUCKET)
-    .upload(path, Buffer.from(base64, 'base64'), { contentType: mimeType, upsert: false });
+/** One transaction switches the part and its linked, already published pictures.
+ * A missing part or a company mismatch changes nothing. */
+export async function setPartPhoto(companyId: string, productId: string, url: string | null) {
+  const { data, error } = await getClient().rpc('jde_save_part_photo', {
+    p_company_id: companyId, p_product_id: productId, p_image_url: url,
+  });
   if (error) throw error;
-  const { data } = getClient().storage.from(CATALOG_IMAGE_BUCKET).getPublicUrl(path);
-  return { url: data.publicUrl, path };
+  return data as { row: Record<string, unknown>; previous: string | null; listings: number } | null;
 }
 
-/** Points a part at a photo, or at none. Scoped to the company, so another company's part id
- *  changes nothing. Returns the updated part and the photo it had before, or undefined when the
- *  part is not this company's. */
-export async function setPartPhoto(
-  companyId: string,
-  productId: string,
-  url: string | null,
-): Promise<{ row: Record<string, unknown>; previous: string | null } | undefined> {
-  const client = getClient();
-  const { data: before, error: readError } = await client
-    .from('jde_products').select('image_url').eq('company_id', companyId).eq('id', productId).maybeSingle();
-  if (readError) throw readError;
-  if (!before) return undefined;
-  const { data, error } = await client
-    .from('jde_products').update({ image_url: url }).eq('company_id', companyId).eq('id', productId).select('*').single();
-  if (error) throw error;
-  return { row: data as Record<string, unknown>, previous: (before as { image_url: string | null }).image_url ?? null };
+/** Removing a Stock photo may leave a website listing still using it.
+ * If checking references fails, keep the file. */
+export async function tidyPartPhoto(url: string | null): Promise<boolean> {
+  const path = ownPhotoPath(url);
+  if (!url || !path) return false;
+  try {
+    if (await isPictureInUse(url)) return false;
+    return await removeStoredPartPhoto(path);
+  } catch (error) {
+    console.error('Could not tidy up a part photo:', error);
+    return false;
+  }
 }
 
 /** Deletes a stored part photo's file. Best effort: the part no longer points at it either way,
@@ -1654,7 +1644,7 @@ export async function getInvoicePdfSource(companyId: string, invoiceId: string) 
   const [invoice, items, company, returns] = await Promise.all([
     client.from('jde_invoices').select('*').eq('company_id', companyId).eq('id', invoiceId).maybeSingle(),
     client.from('jde_invoice_items').select('*').eq('company_id', companyId).eq('invoice_id', invoiceId).order('id', { ascending: true }),
-    client.from('jde_companies').select('name, gstin, state_code, address, contact_phone, contact_email, invoice_declaration, udyam_no, website, iec_code, bill_part_numbers').eq('id', companyId).maybeSingle(),
+    client.from('jde_companies').select('name, gstin, state_code, address, contact_phone, contact_email, invoice_declaration, udyam_no, website, iec_code, bill_part_numbers, bank_name, bank_account_no, bank_ifsc, bank_branch').eq('id', companyId).maybeSingle(),
     client.from('jde_sales_returns').select('id, subtotal').eq('company_id', companyId).eq('invoice_id', invoiceId).order('created_at', { ascending: true }),
   ]);
   for (const result of [invoice, items, company, returns]) {
@@ -2105,7 +2095,7 @@ export async function getProfitSource(companyId: string, period: { start: string
   const { items, returnItems, consumptions } = await salesDetailFor(companyId, invoices.map((invoice) => invoice.id));
   const [parts, batchSuppliers] = await Promise.all([
     allPages<import('../part-profit').ProfitPart>((from, to) => client.from(supaTable('products'))
-      .select('id, part_number, name, category, brand').eq('company_id', companyId).order('id', { ascending: true }).range(from, to)),
+      .select('id, part_number, name, category, brand, cost_price').eq('company_id', companyId).order('id', { ascending: true }).range(from, to)),
     batchSuppliersFor(companyId, consumptions.map((draw) => draw.layer_id ?? '')),
   ]);
   return { invoices, items, returnItems, consumptions, parts, batchSuppliers };
@@ -2115,7 +2105,7 @@ export async function getProfitSource(companyId: string, period: { start: string
 export async function getPartCostSource(companyId: string, productId: string) {
   const client = getClient();
   const { data: part, error: partError } = await client.from(supaTable('products'))
-    .select('id, part_number, name, category, brand').eq('company_id', companyId).eq('id', productId).maybeSingle();
+    .select('id, part_number, name, category, brand, cost_price').eq('company_id', companyId).eq('id', productId).maybeSingle();
   if (partError) throw partError;
   if (!part) return null;
 
@@ -2285,37 +2275,53 @@ export async function listCheques(companyId: string): Promise<import('../cheques
     .eq('company_id', companyId).order('id', { ascending: true }).range(from, to) as unknown as PromiseLike<Page<import('../cheques').ChequeRow>>);
 }
 
-/** Money actually received each day since `from`, for planning cheques (lib/cheque-plan.ts):
- *  customer payments on their date, and what was paid at the counter on each bill (its paid figure
- *  less what later payments put against it) on the bill's date. A payment by cheque counts only
- *  once its cheque has cleared — one still to clear is counted on its own date as a cheque coming in. */
-export async function getCollections(companyId: string, from: string): Promise<import('../cheque-plan').CollectionDay[]> {
+/** One company's completed shop days and open supplier bills. Keep old orders and returns:
+ *  an unpaid order can predate the forecast window by months. Only the totals and due amounts
+ *  leave the server. A failed query must stop the estimate, never become zero payments. */
+export async function getChequeForecast(companyId: string, today: string, cheques: ChequeRow[]): Promise<ChequeForecast> {
   const client = getClient();
-  type Payment = { date: string; amount: number | string; method: string | null; cheque_status: string | null };
-  type Bill = { id: string; date: string; paid: number | string };
-  type Allocation = { invoice_id: string; amount: number | string };
-  const [payments, bills] = await Promise.all([
-    allPages<Payment>((start, end) => client.from('jde_payments_received').select('date, amount, method, cheque_status')
-      .eq('company_id', companyId).gte('date', from).order('id', { ascending: true }).range(start, end) as unknown as PromiseLike<Page<Payment>>),
-    allPages<Bill>((start, end) => client.from(supaTable('invoices')).select('id, date, paid')
-      .eq('company_id', companyId).gte('date', from).gt('paid', 0).order('id', { ascending: true }).range(start, end) as unknown as PromiseLike<Page<Bill>>),
+  const { from } = forecastHistory(today);
+  const company = (table: string, columns: string) => client.from(table).select(columns).eq('company_id', companyId);
+  const recent = (table: string, columns: string) => company(table, columns).gte('date', from).lt('date', today);
+  const read = <K extends keyof ForecastRows>(query: () => ReturnType<typeof company>) =>
+    allPages<ForecastRows[K][number]>((start, end) =>
+      query().order('id').range(start, end) as unknown as PromiseLike<Page<ForecastRows[K][number]>>);
+
+  const [receipts, payments, expenses, invoices, purchases, suppliers, returns, refunds, entries] = await Promise.all([
+    read<'receipts'>(() => recent('jde_payments_received', 'date, amount, method')),
+    read<'payments'>(() => recent('jde_supplier_payments', 'date, amount, method')),
+    read<'expenses'>(() => recent('jde_expenses', 'date, amount, mode')),
+    read<'invoices'>(() => recent('jde_invoices', 'id, date, paid, status')),
+    read<'purchases'>(() => company('jde_purchase_orders', 'id, date, supplier, supplier_invoice_date, total, paid, status')),
+    read<'suppliers'>(() => company('jde_suppliers', 'name, terms, balance')),
+    read<'returns'>(() => company('jde_purchase_returns', 'purchase_order_id, total')),
+    // Today's refunds also reduce the paid figure on earlier invoices. Restore that
+    // figure before limiting the actual refund outflows to completed days.
+    read<'refunds'>(() => company('jde_sales_returns', 'id, invoice_id, created_at, refund_or_credit_amount')
+      .gt('refund_or_credit_amount', 0).gte('created_at', `${from}T00:00:00+05:30`)),
+    read<'entries'>(() => company('jde_money_entries', 'kind, source_id, amount').eq('method', 'cheque')
+      .in('kind', ['sale_counter', 'sale_refund', 'purchase_paid', 'purchase_payment'])),
   ]);
-  const allocated = new Map<string, number>();
-  const ids = bills.map((bill) => bill.id);
-  for (let index = 0; index < ids.length; index += 200) {
-    const chunk = ids.slice(index, index + 200);
-    const { data, error } = await client.from('jde_payment_allocations').select('invoice_id, amount').eq('company_id', companyId).in('invoice_id', chunk);
-    if (error) throw error;
-    for (const row of (data as Allocation[]) ?? []) allocated.set(row.invoice_id, (allocated.get(row.invoice_id) ?? 0) + (Number(row.amount) || 0));
-  }
-  const byDay = new Map<string, number>();
-  const add = (date: string, amount: number) => { if (amount > 0) byDay.set(date.slice(0, 10), (byDay.get(date.slice(0, 10)) ?? 0) + amount); };
-  for (const payment of payments) {
-    if (payment.method === 'cheque' && payment.cheque_status !== 'cleared') continue;
-    add(payment.date, Number(payment.amount) || 0);
-  }
-  for (const bill of bills) add(bill.date, Math.max(0, (Number(bill.paid) || 0) - (allocated.get(bill.id) ?? 0)));
-  return [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, amount]) => ({ date, amount: Math.round(amount * 100) / 100 }));
+
+  // Deduct all allocations to these documents, even one paid after the history window.
+  const purchaseIds = purchases.filter(row => row.date >= from && row.date < today).map(row => row.id);
+  const pending = (table: string) => allPages<PendingSource>((start, end) => {
+    const query = company(table, 'id, amount').eq('cheque_status', 'pending');
+    if (table === 'jde_money_entries') query.lt('amount', 0);
+    return query.order('id').range(start, end) as unknown as PromiseLike<Page<PendingSource>>;
+  });
+  const [allocations, supplierAllocations, supplier_payments, pendingExpenses, money_entries] = await Promise.all([
+    inChunks(invoices.map(row => row.id), ids => read<'allocations'>(() =>
+      company('jde_payment_allocations', 'invoice_id, amount').in('invoice_id', ids))),
+    inChunks(purchaseIds, ids => read<'supplierAllocations'>(() =>
+      company('jde_supplier_payment_allocations', 'po_id, amount').in('po_id', ids))),
+    pending('jde_supplier_payments'), pending('jde_expenses'), pending('jde_money_entries'),
+  ]);
+  const forecast = buildChequeForecast(today, cheques, {
+    receipts, payments, expenses, invoices, purchases, suppliers, returns, refunds, entries, allocations, supplierAllocations,
+  });
+  forecast.unregisteredOut = unregisteredOut(cheques, { supplier_payments, expenses: pendingExpenses, money_entries });
+  return forecast;
 }
 
 export async function listChequeBooks(companyId: string): Promise<import('../cheques').ChequeBook[]> {
@@ -2401,4 +2407,253 @@ export async function getMoneyEntry(companyId: string, id: string): Promise<impo
   const { data, error } = await getClient().from('jde_money_entries').select('*').eq('company_id', companyId).eq('id', id).maybeSingle();
   if (error) throw error;
   return (data as import('../money-book').MoneyEntryRow | null) ?? null;
+}
+
+// ─── Parts Lookup: a supplier's price list kept as a reference, never stock ──────────────────────
+// (scripts/reference-price-lists.sql, lib/reference-parts.ts)
+
+export type ReferenceList = { id: string; name: string; file_name: string; row_count: number; created_at: string; brand: string };
+
+const REFERENCE_COLUMNS = 'part_number, description, dealer_price, retail_price, mrp, hsn_code, gst_percent, cat1, cat2, part_type, machine, fits_3dx';
+
+/** The company's price list in use: the newest one whose upload finished. */
+export async function activeReferenceList(companyId: string): Promise<ReferenceList | null> {
+  const { data, error } = await getClient()
+    .from('jde_reference_lists')
+    .select('id, name, file_name, row_count, created_at, brand')
+    .eq('company_id', companyId)
+    .eq('status', 'active')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as ReferenceList | null) ?? null;
+}
+
+export type ReferenceSearch = {
+  /** Every word must be in the part number and description (lib/reference-parts.ts searchWords). */
+  words: string[];
+  partType?: string;
+  /** A machine name; "Backhoe loader" also finds "Backhoe loader (3DX)". */
+  machine?: string;
+  fits?: string;
+  offset: number;
+  limit: number;
+};
+
+/** One page of a price list's parts that match a search, and how many match in all. */
+export async function searchReferenceParts(listId: string, search: ReferenceSearch): Promise<{ rows: ReferencePart[]; total: number }> {
+  let query = getClient().from('jde_reference_parts').select(REFERENCE_COLUMNS, { count: 'exact' }).eq('list_id', listId);
+  for (const word of search.words) query = query.ilike('search_key', `%${word}%`);
+  if (search.partType) query = query.eq('part_type', search.partType);
+  if (search.machine) query = query.ilike('machine', `${search.machine}%`);
+  if (search.fits) query = query.eq('fits_3dx', search.fits);
+  const { data, error, count } = await query.order('part_key').range(search.offset, search.offset + search.limit - 1);
+  if (error) throw error;
+  return { rows: (data ?? []) as unknown as ReferencePart[], total: count ?? 0 };
+}
+
+/** The parts whose part number is exactly this one (letters and digits only), for the top of a search. */
+export async function referencePartsByKey(listId: string, key: string): Promise<ReferencePart[]> {
+  const { data, error } = await getClient().from('jde_reference_parts').select(REFERENCE_COLUMNS).eq('list_id', listId).eq('part_key', key).limit(5);
+  if (error) throw error;
+  return (data ?? []) as unknown as ReferencePart[];
+}
+
+/** Reclassify an existing list without reimporting it. A stable id cursor visits every row,
+ * including rows outside the current search/page. Only derived part_type is changed; prices,
+ * machine tags, local names and stock are untouched. Retrying a batch is safe. */
+export async function refreshReferenceCategories(companyId: string, listId: string, afterId: number = 0): Promise<{
+  scanned: number; changed: number; nextCursor: number | null;
+}> {
+  if (!Number.isSafeInteger(afterId) || afterId < 0) throw new Error('Invalid category refresh cursor.');
+  const batchSize = 500;
+  const client = getClient();
+  const { data, error } = await client.from('jde_reference_parts')
+    .select('id, description, part_type').eq('company_id', companyId).eq('list_id', listId)
+    .gt('id', afterId).order('id').limit(batchSize);
+  if (error) throw error;
+  const rows = (data ?? []) as { id: number; description: string; part_type: string }[];
+  const updates = new Map<string, number[]>();
+  for (const row of rows) {
+    if (!Number.isSafeInteger(row.id) || row.id <= afterId) throw new Error('Invalid reference part id.');
+    const category = partType(row.description);
+    if (category !== row.part_type) updates.set(category, [...(updates.get(category) ?? []), row.id]);
+  }
+  let changed = 0;
+  for (const [category, ids] of updates) {
+    const { error: updateError } = await client.from('jde_reference_parts').update({ part_type: category })
+      .eq('company_id', companyId).eq('list_id', listId).in('id', ids);
+    if (updateError) throw updateError;
+    changed += ids.length;
+  }
+  return { scanned: rows.length, changed, nextCursor: rows.length === batchSize ? rows[rows.length - 1].id : null };
+}
+
+// ─── Parts Lookup: the shop's own (local) names for a part (scripts/part-local-names.sql) ─────────
+
+export type LocalName = { part_key: string; name: string };
+
+/** The local names of these parts (by part key), oldest first. */
+export async function localNamesFor(companyId: string, keys: string[]): Promise<Map<string, string[]>> {
+  const names = new Map<string, string[]>();
+  const wanted = Array.from(new Set(keys.filter(Boolean)));
+  if (wanted.length === 0) return names;
+  const { data, error } = await getClient()
+    .from('jde_part_local_names')
+    .select('part_key, name')
+    .eq('company_id', companyId)
+    .in('part_key', wanted)
+    .order('created_at');
+  if (error) throw error;
+  for (const row of (data ?? []) as LocalName[]) names.set(row.part_key, [...(names.get(row.part_key) ?? []), row.name]);
+  return names;
+}
+
+/** Every local name the company has given, by part key, for writing into a price list as it loads. */
+export async function allLocalNames(companyId: string): Promise<Map<string, string[]>> {
+  const names = new Map<string, string[]>();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await getClient()
+      .from('jde_part_local_names')
+      .select('part_key, name')
+      .eq('company_id', companyId)
+      .order('created_at')
+      .order('id')
+      .range(from, from + 999);
+    if (error) throw error;
+    const rows = (data ?? []) as LocalName[];
+    for (const row of rows) names.set(row.part_key, [...(names.get(row.part_key) ?? []), row.name]);
+    if (rows.length < 1000) return names;
+  }
+}
+
+/** Saves a local name for a part. False when the part already has that name. */
+export async function addLocalName(companyId: string, entry: { partKey: string; partNumber: string; name: string; nameKey: string; addedBy: string }): Promise<boolean> {
+  const { error } = await getClient().from('jde_part_local_names').insert({
+    company_id: companyId, part_key: entry.partKey, part_number: entry.partNumber, name: entry.name, name_key: entry.nameKey, added_by: entry.addedBy,
+  });
+  if (error && error.code === '23505') return false;
+  if (error) throw error;
+  return true;
+}
+
+/** Takes a local name off a part. False when it did not have it. */
+export async function removeLocalName(companyId: string, partKey: string, nameKey: string): Promise<boolean> {
+  const { data, error } = await getClient()
+    .from('jde_part_local_names')
+    .delete()
+    .eq('company_id', companyId)
+    .eq('part_key', partKey)
+    .eq('name_key', nameKey)
+    .select('id');
+  if (error) throw error;
+  return (data ?? []).length > 0;
+}
+
+/** Writes a part's local names into the search key of its lines in the company's price lists (the one
+ *  in use and any still loading), so the Lookup search finds it by them. */
+export async function refreshReferenceSearchKeys(companyId: string, partKey: string, localNames: readonly string[]): Promise<void> {
+  const client = getClient();
+  const { data: lists, error: listError } = await client.from('jde_reference_lists').select('id').eq('company_id', companyId);
+  if (listError) throw listError;
+  const listIds = ((lists ?? []) as Array<{ id: string }>).map((list) => list.id);
+  if (listIds.length === 0) return;
+  const { data, error } = await client
+    .from('jde_reference_parts')
+    .select('id, part_number, description, search_key')
+    .in('list_id', listIds)
+    .eq('part_key', partKey)
+    .limit(50);
+  if (error) throw error;
+  for (const line of (data ?? []) as Array<{ id: number; part_number: string; description: string; search_key: string }>) {
+    const searchKey = searchKeyFor(line, localNames);
+    if (searchKey === line.search_key) continue;
+    const { error: updateError } = await client.from('jde_reference_parts').update({ search_key: searchKey }).eq('id', line.id);
+    if (updateError) throw updateError;
+  }
+}
+
+/** Starts loading a new price list. It is not used until finishReferenceList swaps it in. */
+export async function createReferenceList(companyId: string, name: string, fileName: string, uploadedBy: string, brand = 'JCB'): Promise<string> {
+  const { data, error } = await getClient()
+    .from('jde_reference_lists')
+    .insert({ company_id: companyId, name, file_name: fileName, uploaded_by: uploadedBy, status: 'loading', brand })
+    .select('id')
+    .single();
+  if (error) throw error;
+  return String((data as { id: string }).id);
+}
+
+/** Sets whose price list the company's list in use is (scripts/reference-list-brand.sql). Returns
+ *  the list as it now is, or null when the company has no list in use. */
+export async function setReferenceListBrand(companyId: string, brand: string): Promise<ReferenceList | null> {
+  const list = await activeReferenceList(companyId);
+  if (!list) return null;
+  const { error } = await getClient().from('jde_reference_lists').update({ brand }).eq('company_id', companyId).eq('id', list.id);
+  if (error) throw error;
+  return { ...list, brand };
+}
+
+/** A list that is still loading, when it belongs to this company. */
+export async function loadingReferenceList(companyId: string, listId: string): Promise<{ id: string; name: string } | null> {
+  const { data, error } = await getClient()
+    .from('jde_reference_lists')
+    .select('id, name')
+    .eq('company_id', companyId)
+    .eq('id', listId)
+    .eq('status', 'loading')
+    .maybeSingle();
+  if (error) throw error;
+  return (data as { id: string; name: string } | null) ?? null;
+}
+
+/** Adds lines to a list that is loading, a thousand at a time. */
+export async function insertReferenceParts(companyId: string, listId: string, records: ReferenceRecord[]): Promise<void> {
+  for (let at = 0; at < records.length; at += 1000) {
+    const batch = records.slice(at, at + 1000).map((record) => ({ ...record, list_id: listId, company_id: companyId }));
+    const { error } = await getClient().from('jde_reference_parts').insert(batch);
+    if (error) throw error;
+  }
+}
+
+/** Swaps a fully loaded list in for the company's old one, which is deleted with its parts (and so
+ *  is any earlier upload that never finished). Returns how many parts the new list holds. */
+export async function finishReferenceList(companyId: string, listId: string): Promise<number> {
+  const client = getClient();
+  const { count, error: countError } = await client.from('jde_reference_parts').select('id', { count: 'exact', head: true }).eq('list_id', listId);
+  if (countError) throw countError;
+  const rowCount = count ?? 0;
+  const { error: updateError } = await client
+    .from('jde_reference_lists')
+    .update({ status: 'active', row_count: rowCount })
+    .eq('company_id', companyId)
+    .eq('id', listId);
+  if (updateError) throw updateError;
+  const { error: deleteError } = await client.from('jde_reference_lists').delete().eq('company_id', companyId).neq('id', listId);
+  if (deleteError) throw deleteError;
+  return rowCount;
+}
+
+/** Check a supplier payment before it changes the purchases. The register keeps stopped,
+ *  bounced and spoiled leaves too. Only a retry can refer to a leaf already in the book. */
+export async function supplierChequeHistory(companyId: string, accountId: string | null, numbers: string[], references: string[]): Promise<import('../supplier-cheques').SupplierChequeHistory> {
+  const client = getClient();
+  const [previous, leaves] = await Promise.all([
+    client.from('jde_supplier_payments').select('id, reference, supplier_id, date, amount')
+      .eq('company_id', companyId).in('reference', references),
+    accountId && numbers.length
+      ? client.from('jde_cheques').select('cheque_no, source_table, source_id')
+        .eq('company_id', companyId).eq('direction', 'out').eq('account_id', accountId).in('cheque_no', numbers)
+      : { data: [], error: null },
+  ]);
+  if (previous.error) throw previous.error;
+  if (leaves.error) throw leaves.error;
+  const payments = previous.data ?? [];
+  const used = leaves.data ?? [];
+  if (!payments.length) return { payments, used, registered: [] };
+  const { data, error } = await client.from('jde_cheques').select('account_id, cheque_no, cheque_date, source_id')
+    .eq('company_id', companyId).eq('source_table', 'supplier_payments').in('source_id', payments.map((row) => row.id));
+  if (error) throw error;
+  return { payments, used, registered: data ?? [] };
 }

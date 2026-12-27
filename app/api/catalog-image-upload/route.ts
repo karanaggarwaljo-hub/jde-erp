@@ -1,4 +1,4 @@
-import { isSupportedCatalogImageType, updateRow, uploadCatalogImage } from '@/lib/db';
+import { isSupportedCatalogImageType, updateRow, uploadProductPhoto } from '@/lib/db';
 import { recordAudit } from '@/lib/audit-log';
 import { requireOwnCompanyRow } from '@/lib/auth/dal';
 
@@ -21,7 +21,7 @@ export async function POST(request: Request) {
   if (!access.ok) return Response.json({ error: access.error }, { status: access.status });
 
   try {
-    const imageUrl = await uploadCatalogImage(catalogId, base64, mimeType);
+    const { url: imageUrl } = await uploadProductPhoto('catalog', base64, mimeType);
     const row = await updateRow('catalog_products', catalogId, {
       image_url: imageUrl,
       image_status: 'ready',

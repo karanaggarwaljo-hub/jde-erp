@@ -2067,7 +2067,8 @@ Modal
   /* This app has no dark theme today (no data-theme / prefers-color-scheme rules exist in this
      file), but a printed tax invoice must never inherit a tinted or dark background regardless —
      force plain white paper with black ink no matter what theming is added later. */
-  html, body {
+  html, body,
+  .erp-root, .erp-main, .erp-content {
     background: #FFFFFF !important;
     color: #000000 !important;
   }
@@ -2084,10 +2085,18 @@ Modal
   }
   .invoice-sheet { overflow: visible !important; }
 
+  /* The paper's white border is the sheet's own padding, and the page itself has no margin
+     (@page jde-sheet below): the browser prints its own line of date, time, page title and web
+     address in the page margin, and with no margin it leaves that line out. The owner asked for it
+     to be removed from the top of every bill (December 2026). `clone` repeats the padding on every
+     page a long bill runs onto. */
   .invoice-sheet {
+    page: jde-sheet;
     max-width: 100% !important;
     margin: 0 !important;
-    padding: 0 !important;
+    padding: 10mm !important;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
     border: none !important;
     box-shadow: none !important;
     border-radius: 0 !important;
@@ -2099,6 +2108,13 @@ Modal
   }
 
   .invoice-sheet + .invoice-sheet { margin-top: 0 !important; break-before: page; }
+}
+
+/* Bills, quotations and a month's bills print on A4 with no page margin (see .invoice-sheet in the
+   print rules above). */
+@page jde-sheet {
+  size: A4;
+  margin: 0;
 }
 
 /* ===================================================
@@ -2812,3 +2828,103 @@ a.chip { display: inline-block; text-decoration: none; }
   .cheque-row > input[type='date'] { grid-column: 2 / 5; grid-row: 2; }
   .cheque-row-head { display: none; }
 }
+
+/* Parts Lookup: each part in its own small box (components/PartsLookup.tsx). The owner asked for
+   the results to be "a little boxy" rather than one long table; the table stays as the List view. */
+.lookup-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; padding: 4px 16px 16px; }
+.lookup-card {
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius-lg);
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; box-shadow: var(--sh-1);
+  transition: border-color var(--transition-fast);
+}
+.lookup-card:hover { border-color: var(--line-3); }
+.lookup-card.is-stocked { border-color: var(--em-line); }
+.lookup-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.lookup-card-top .pn-chip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.lookup-card-ids { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+/* Whose part it is (JCB, CAT...): the maker's own yellow and black, so it reads at a glance. */
+.lookup-brand {
+  display: inline-flex; align-items: center; flex: none; font-size: 10.5px; font-weight: 800; letter-spacing: .05em;
+  line-height: 1; padding: 3px 6px; border-radius: 4px; background: #FCB813; color: #111; vertical-align: middle;
+}
+.lookup-card-name {
+  font-weight: 600; color: var(--ink); font-size: 13.5px; line-height: 1.3; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.lookup-card-meta { font-size: 12px; color: var(--ink-3); line-height: 1.35; }
+.lookup-card-price { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 8px; border-top: 1px dashed var(--line-2); }
+.lookup-card-mrp { font-size: 17px; font-weight: 700; color: var(--ink); }
+.lookup-card-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .lookup-grid { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 8px; padding: 4px 12px 12px; }
+  .lookup-card { padding: 10px; }
+  .lookup-card-mrp { font-size: 15px; }
+}
+.lookup-photo-link {
+  display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; font-size: 12px; font-weight: 600;
+  color: var(--amber-2); text-decoration: none; padding: 3px 8px; border-radius: var(--radius-md); background: var(--amber-tint);
+}
+.lookup-photo-link:hover { text-decoration: underline; }
+/* The shop's own names for a part (components/LocalNamesDialog.tsx). */
+.lookup-names { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.lookup-name-chip {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-2);
+  padding: 2px 8px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line-2);
+}
+.lookup-name-chip button { display: inline-flex; border: 0; background: none; padding: 0; color: var(--ink-3); cursor: pointer; }
+.lookup-name-chip button:hover { color: var(--rose); }
+.lookup-names-btn {
+  display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; font-size: 12px; font-weight: 600;
+  color: var(--ink-2); padding: 3px 8px; border-radius: var(--radius-md); background: var(--panel-2);
+  border: 1px solid var(--line-2); cursor: pointer;
+}
+.lookup-names-btn:hover { border-color: var(--line-3); color: var(--ink); }
+
+/* Suppliers or Customers → one name's bills (components/PartyBillsDialog.tsx). */
+.party-name-link {
+  background: none; border: 0; padding: 0; font: inherit; font-weight: 600; text-align: left;
+  color: var(--ink, var(--text-primary)); cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--line-2, var(--border-default)); text-underline-offset: 3px;
+}
+.party-name-link:hover, .party-name-link:focus-visible { color: var(--ind, var(--color-primary)); text-decoration-color: currentColor; }
+.party-bills-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.party-bills-summary > div {
+  border: 1px solid var(--line, var(--border-subtle)); border-radius: var(--radius-lg, 10px);
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; background: var(--panel-2, transparent);
+}
+.party-bills-summary span { font-size: 11px; color: var(--ink-3, var(--text-muted)); text-transform: uppercase; letter-spacing: 0.04em; }
+.party-bills-summary strong { font-size: 17px; font-variant-numeric: tabular-nums; }
+.party-bills-summary small { font-size: 11px; color: var(--ink-3, var(--text-muted)); }
+.party-bill-row { cursor: pointer; }
+.party-bill-row:hover td { background: var(--panel-2, rgba(0,0,0,0.02)); }
+/* A draft or cancelled sales bill: listed, but not counted. */
+.party-bill-row.is-muted td, .party-bill-card.is-muted { color: var(--ink-3, var(--text-muted)); }
+.party-bill-lines > td { background: var(--panel-2, rgba(0,0,0,0.02)); }
+.party-bill-items { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.party-bill-items th { text-align: left; font-weight: 600; color: var(--ink-3, var(--text-muted)); padding: 4px 8px; border-bottom: 1px solid var(--line, var(--border-subtle)); }
+.party-bill-items td { padding: 4px 8px; border-bottom: 1px solid var(--line, var(--border-subtle)); }
+.party-bill-items .text-right { text-align: right; }
+.party-bill-cards { display: none; }
+.party-bill-card {
+  border: 1px solid var(--line, var(--border-subtle)); border-radius: var(--radius-lg, 10px);
+  padding: 12px; display: flex; flex-direction: column; gap: 8px;
+}
+.party-bill-card-money { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.party-bill-card-money > div { display: flex; flex-direction: column; }
+.party-bill-card-money span { font-size: 11px; color: var(--ink-3, var(--text-muted)); }
+.party-bill-card-money strong { font-variant-numeric: tabular-nums; }
+.party-bill-card-lines { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line, var(--border-subtle)); padding-top: 8px; }
+@media (max-width: 640px) {
+  .party-bills-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .party-bills-table { display: none; }
+  .party-bill-cards { display: flex; flex-direction: column; gap: 10px; }
+}
+
+/* Send a bill on WhatsApp (components/sales/WhatsAppBillDialog.tsx). A darker green than WhatsApp's
+   own, so white words on it and the small icon on white can both be read. */
+.whatsapp-green { color: #0b7a4b; display: inline-flex; }
+.btn-whatsapp { background: #0b7a4b; border-color: #0b7a4b; color: #fff; justify-content: center; }
+.btn-whatsapp:hover:not(:disabled) { background: #096640; border-color: #096640; color: #fff; }
+.whatsapp-by-hand { border-top: 1px solid var(--line, var(--border-subtle)); padding-top: 14px; }
+.whatsapp-by-hand summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+.whatsapp-by-hand[open] summary { margin-bottom: 12px; }

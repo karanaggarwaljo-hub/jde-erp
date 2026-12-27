@@ -20,7 +20,7 @@ import { GST_STATES, PLACE_OF_SUPPLY_OPTIONS, stateCodeOfGstin } from '@/lib/gst
 import { useCompanyTable } from '@/lib/useCompanyTable';
 import { inviteUser as sendInvite } from '@/lib/client-auth';
 import { ROLE_LABELS, isRole } from '@/lib/authTypes';
-import { PART_NUMBER_CHOICES } from '@/lib/tally-invoice';
+import { PART_NUMBER_CHOICES, isIfsc } from '@/lib/tally-invoice';
 
 export type SettingsTab = 'users' | 'company' | 'drive' | 'backups';
 type UserAccount = { email: string; company_id: string; name: string; role: string; status: string };
@@ -29,7 +29,7 @@ type UserAccount = { email: string; company_id: string; name: string; role: stri
 // nothing about who has access, and adds no request.
 type UserFilter = 'all' | 'active' | 'invited';
 
-const emptyCompanyForm = { name: '', gstin: '', state_code: '', invoice_prefix: 'INV', po_prefix: 'PO', address: '', contact_email: '', contact_phone: '', invoice_declaration: '', udyam_no: '', website: '', iec_code: '', bill_part_numbers: 'all', gst_status_tracking: true };
+const emptyCompanyForm = { name: '', gstin: '', state_code: '', invoice_prefix: 'INV', po_prefix: 'PO', address: '', contact_email: '', contact_phone: '', invoice_declaration: '', udyam_no: '', website: '', iec_code: '', bank_name: '', bank_account_no: '', bank_ifsc: '', bank_branch: '', bill_part_numbers: 'all', gst_status_tracking: true };
 
 // Categorical dot colours for the role chip — the dot only tells roles apart, it carries no
 // status meaning, so green / amber / rose are deliberately absent here: on this screen those
@@ -132,7 +132,7 @@ export default function SettingsClient({ initialTab = 'users', driveOutcome = nu
 
   const openEditCompany = (company: Company) => {
     setEditingCompanyId(company.id);
-    setCompanyForm({ name: company.name, gstin: company.gstin, state_code: company.state_code || '', invoice_prefix: company.invoice_prefix, po_prefix: company.po_prefix, address: company.address, contact_email: company.contact_email || '', contact_phone: company.contact_phone || '', invoice_declaration: company.invoice_declaration || '', udyam_no: company.udyam_no || '', website: company.website || '', iec_code: company.iec_code || '', bill_part_numbers: company.bill_part_numbers || 'all', gst_status_tracking: company.gst_status_tracking !== false });
+    setCompanyForm({ name: company.name, gstin: company.gstin, state_code: company.state_code || '', invoice_prefix: company.invoice_prefix, po_prefix: company.po_prefix, address: company.address, contact_email: company.contact_email || '', contact_phone: company.contact_phone || '', invoice_declaration: company.invoice_declaration || '', udyam_no: company.udyam_no || '', website: company.website || '', iec_code: company.iec_code || '', bank_name: company.bank_name || '', bank_account_no: company.bank_account_no || '', bank_ifsc: company.bank_ifsc || '', bank_branch: company.bank_branch || '', bill_part_numbers: company.bill_part_numbers || 'all', gst_status_tracking: company.gst_status_tracking !== false });
     setCompanyError('');
     setCompanyModalOpen(true);
   };
@@ -143,7 +143,16 @@ export default function SettingsClient({ initialTab = 'users', driveOutcome = nu
     setCompanySubmitting(true);
     try {
       // The state is the GSTIN's own when there is one; otherwise the one chosen, or none.
-      const form = { ...companyForm, state_code: stateCodeOfGstin(companyForm.gstin) || companyForm.state_code || null };
+      const form = {
+        ...companyForm,
+        state_code: stateCodeOfGstin(companyForm.gstin) || companyForm.state_code || null,
+        // Bank details as printed on the bill (lib/tally-invoice.ts): IFSC in capitals, the account
+        // number without spaces.
+        bank_name: companyForm.bank_name.trim(),
+        bank_account_no: companyForm.bank_account_no.replace(/\s+/g, ''),
+        bank_ifsc: companyForm.bank_ifsc.trim().toUpperCase(),
+        bank_branch: companyForm.bank_branch.trim(),
+      };
       if (editingCompanyId) {
         await updateCompany(editingCompanyId, form);
         setFeedback(`${companyForm.name} updated.`);
@@ -491,6 +500,22 @@ export default function SettingsClient({ initialTab = 'users', driveOutcome = nu
           <div className="form-group"><label className="form-label">IE Code (Import Export)</label><input className="form-input" placeholder="Optional" value={companyForm.iec_code} onChange={(event) => setCompanyForm({ ...companyForm, iec_code: event.target.value })} /></div>
         </div>
         <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '-8px' }}>Printed at the top of every tax invoice; leave any of them blank to leave it off. Phone and email also show on published Website Catalog listings as a Request a Quote / Call button.</p>
+        {/* The shop's bank account, printed at the foot of every bill so customers can pay into it
+            (lib/tally-invoice.ts). Left off the bill while the account number is blank. */}
+        <div className="form-section-head" style={{ marginTop: 4 }}><strong>Bank details on bills</strong></div>
+        <div className="form-grid-2">
+          <div className="form-group"><label className="form-label" htmlFor="company-bank-name">Bank name</label><input id="company-bank-name" className="form-input" placeholder="e.g. State Bank of India" maxLength={80} value={companyForm.bank_name} onChange={(event) => setCompanyForm({ ...companyForm, bank_name: event.target.value })} /></div>
+          <div className="form-group"><label className="form-label" htmlFor="company-bank-account">Account number</label><input id="company-bank-account" className="form-input" inputMode="numeric" placeholder="e.g. 12345678901" maxLength={34} value={companyForm.bank_account_no} onChange={(event) => setCompanyForm({ ...companyForm, bank_account_no: event.target.value })} /></div>
+        </div>
+        <div className="form-grid-2">
+          <div className="form-group">
+            <label className="form-label" htmlFor="company-bank-ifsc">IFSC code</label>
+            <input id="company-bank-ifsc" className="form-input" placeholder="e.g. SBIN0001234" maxLength={11} value={companyForm.bank_ifsc} onChange={(event) => setCompanyForm({ ...companyForm, bank_ifsc: event.target.value.toUpperCase() })} />
+            {companyForm.bank_ifsc.trim() !== '' && !isIfsc(companyForm.bank_ifsc) && <span className="form-error">An IFSC is 11 characters: 4 letters, a 0, then 6 letters or digits (e.g. SBIN0001234).</span>}
+          </div>
+          <div className="form-group"><label className="form-label" htmlFor="company-bank-branch">Branch</label><input id="company-bank-branch" className="form-input" placeholder="e.g. Sector 17, Chandigarh" maxLength={80} value={companyForm.bank_branch} onChange={(event) => setCompanyForm({ ...companyForm, bank_branch: event.target.value })} /></div>
+        </div>
+        <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '-8px' }}>Printed at the bottom of every bill, so customers can pay into your account. Leave the account number blank to keep bank details off the bill.</p>
         {/* Printed at the foot of every tax invoice (lib/tally-invoice.ts). */}
         <div className="form-group"><label className="form-label">Invoice Declaration</label><textarea className="form-input" rows={2} placeholder="We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct." value={companyForm.invoice_declaration} onChange={(event) => setCompanyForm({ ...companyForm, invoice_declaration: event.target.value })} /></div>
         <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '-8px' }}>Printed on every tax invoice. Your state is taken from the GSTIN above. Leave it blank to use the standard declaration.</p>

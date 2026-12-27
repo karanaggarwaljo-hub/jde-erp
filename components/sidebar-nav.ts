@@ -19,6 +19,7 @@ import {
   FolderOpen,
   Newspaper,
   Wrench,
+  FileSearch,
 } from 'lucide-react';
 
 export type NavItem = { name: string; href: string; icon: LucideIcon };
@@ -76,6 +77,7 @@ export const navItems: NavEntry[] = [
       { name: 'Bills & Invoices', href: '/documents', icon: FolderOpen },
       { name: 'Cheques', href: '/cheques', icon: BookCheck },
       { name: 'What to Order', href: '/stock-planning', icon: ClipboardList },
+      { name: 'Parts Lookup', href: '/lookup', icon: FileSearch },
       { name: 'Log Book', href: '/logbook', icon: ScrollText },
       { name: 'Website Catalog', href: '/catalog-admin', icon: Globe },
       // Articles for the website, drafted by the AI and published by the owner (lib/blog.ts).

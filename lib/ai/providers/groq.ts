@@ -21,7 +21,16 @@ export function classifyGroqFailure(status: number, detail: string): AiFailureKi
  *  or keep in step with. Two models are used: a text model for the JSON routes, and a separate
  *  vision model for invoice scans, because on Groq those capabilities live in different models. */
 const TEXT_MODEL = () => process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
-const VISION_MODEL = () => process.env.GROQ_VISION_MODEL || 'qwen/qwen3.6-27b';
+// Groq retired qwen/qwen3.6-27b on 14 September 2026 and named qwen/qwen3.8-27b its direct successor
+// (console.groq.com/docs/deprecations); every bill scan sent to Groq failed with "model does not
+// exist" until this changed (17 December 2026). Qwen 3.8 reads images and supports strict JSON
+// Schema mode (console.groq.com/docs/structured-outputs).
+const VISION_MODEL = () => process.env.GROQ_VISION_MODEL || 'qwen/qwen3.8-27b';
+/** Pictures Qwen 3.8 accepts in one request (its model card: "Max input images 3"). */
+export const GROQ_MAX_IMAGES = 3;
+/** Room for a long bill's answer: Groq's default answer length is short, and Qwen 3.8 allows up to
+ *  16,384 tokens. Only set for picture requests; the text model keeps Groq's own default. */
+const VISION_MAX_TOKENS = 8192;
 
 type ChatContent = string | ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[];
 
@@ -32,7 +41,8 @@ export const groqProvider: AiProvider = {
 
   /** Groq's vision models read images only — a PDF invoice has no path here, so the gateway
    *  skips Groq for those rather than sending something it will reject. */
-  supports: (request) => (request.attachments ?? []).every((file) => file.mimeType.startsWith('image/')),
+  supports: (request) => (request.attachments ?? []).length <= GROQ_MAX_IMAGES
+    && (request.attachments ?? []).every((file) => file.mimeType.startsWith('image/')),
 
   async generateJson(request: AiJsonRequest, signal: AbortSignal): Promise<AiProviderResult> {
     const hasAttachments = Boolean(request.attachments?.length);
@@ -49,7 +59,7 @@ export const groqProvider: AiProvider = {
       : request.prompt;
 
     // The vision model accepts a strict schema too — verified directly against
-    // qwen/qwen3.6-27b. It used to be given plain JSON mode with the schema described in prose
+    // qwen/qwen3.6-27b (now succeeded by qwen3.8-27b, which Groq lists for strict mode too). It used to be given plain JSON mode with the schema described in prose
     // instead, which left the model free to answer in a shape Groq's own validator then rejected
     // with "Failed to validate JSON"; constraining generation means it cannot produce that.
     const strictSchema = toStrictJsonSchema(request.schema);
@@ -76,6 +86,7 @@ export const groqProvider: AiProvider = {
           ],
           response_format: responseFormat,
           temperature: 0.2,
+          ...(hasAttachments ? { max_completion_tokens: VISION_MAX_TOKENS } : {}),
         }),
         signal,
       });

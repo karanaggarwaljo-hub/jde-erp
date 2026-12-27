@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { parseJsonOrThrow } from '@/lib/parseJsonOrThrow';
 import type { MoneyChoice } from '@/lib/money-book';
 
@@ -9,16 +9,13 @@ type Bank = { id: string; name: string };
 
 const bankCache = new Map<string, Promise<Bank[]>>();
 
-/** The company's banks, read once per company and shared by every payment form. */
+/** Share requests in flight. Reopening a payment form must pick up newly added banks. */
 export function loadBanks(companyId: string): Promise<Bank[]> {
   let pending = bankCache.get(companyId);
   if (!pending) {
     pending = fetch(`/api/money/accounts?companyId=${encodeURIComponent(companyId)}`)
       .then((res) => parseJsonOrThrow(res, 'Your banks could not be loaded.') as Promise<Bank[]>)
-      .catch((error) => {
-        bankCache.delete(companyId);
-        throw error;
-      });
+      .finally(() => { bankCache.delete(companyId); });
     bankCache.set(companyId, pending);
   }
   return pending;
@@ -61,6 +58,10 @@ export default function MoneyPicker({ companyId, direction, value, onChange, dis
   // A cheque you give: suggest the next unused leaf of that bank's cheque books (Cheques page),
   // unless a number is already typed. Only a suggestion — it can be changed.
   const leafAccount = cheque && direction === 'out' && chosenBank && !value?.chequeNo ? chosenBank : '';
+  // Read the latest form values so a slow response cannot undo a date or number typed meanwhile.
+  const fillLeaf = useEffectEvent((account: string, no: string) => {
+    if (value && leafAccount === account) onChange({ ...value, method: 'cheque', accountId: account, chequeNo: no });
+  });
   useEffect(() => {
     if (!leafAccount || !companyId) return;
     let active = true;
@@ -68,14 +69,12 @@ export default function MoneyPicker({ companyId, direction, value, onChange, dis
       try {
         const res = await fetch(`/api/cheques/next?companyId=${encodeURIComponent(companyId)}&accountId=${encodeURIComponent(leafAccount)}`);
         const body = (await parseJsonOrThrow(res, '')) as { next: string | null };
-        if (active && body.next && value && !value.chequeNo) onChange({ ...value, method: 'cheque', accountId: leafAccount, chequeNo: body.next });
+        if (active && body.next) fillLeaf(leafAccount, body.next);
       } catch {
         // No suggestion; the number is typed by hand.
       }
     })();
     return () => { active = false; };
-    // Asked once per bank chosen for a cheque.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leafAccount, companyId]);
 
   // Every time the form opens it starts afresh, so the last payment's cheque number is never carried

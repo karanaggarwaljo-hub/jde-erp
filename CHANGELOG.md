@@ -2,6 +2,524 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-25 — Bills: only the PDF goes to WhatsApp
+
+You said you do not want the message, only the PDF.
+
+- **The message is gone.** The WhatsApp button now sends the bill's PDF and nothing else.
+- **One press:** the green icon opens the share list by itself. Choose WhatsApp, then the customer.
+- If WhatsApp is not in that list, press **WhatsApp is not in the list?** to download the PDF. With the
+  customer's mobile number typed, their chat opens too, empty, for the PDF to be attached.
+
+## 2026-12-25 — Bills: send a bill on WhatsApp
+
+You asked for an icon to share a bill from the ERP straight to WhatsApp.
+
+- A green **WhatsApp icon** is now on every bill in **Sales**, next to Print. It is also in the bill's
+  view window and at the top of its print page.
+- The window has the **message ready**: the customer's name, bill number, date, amount, and what is
+  paid or still to pay. Change it if you like.
+- **Send the PDF on WhatsApp** (phones, and computers that can share files): choose WhatsApp, then the
+  customer, and the bill goes as a PDF.
+- **Open the chat**: type the customer's mobile number and WhatsApp opens on them with the message
+  typed. The PDF downloads at the same time, to attach there. WhatsApp does not let any website
+  attach a file by itself this way.
+- The number can be **saved for the customer**, so it is filled in next time.
+- Nothing is sent until you press send in WhatsApp. A draft cannot be sent: confirm the bill first.
+
+## 2026-12-24 — Bills: the GST follows the customer's state
+
+You showed a bill for a Himachal Pradesh customer printing CGST + UTGST when it should be IGST.
+
+- **What went wrong:** the bill was first saved as a draft for Walk-in Customer. A walk-in has no
+  GSTIN, so the bill took the shop's own state, Chandigarh. When the customer was changed to one with
+  a Himachal Pradesh GSTIN (02…), the bill kept Chandigarh, so the tax was split as for a sale inside
+  Chandigarh.
+- **That bill is corrected:** its place of supply is now Himachal Pradesh (02), so it shows IGST @
+  18%. Its total is unchanged. Print it again for the corrected copy; the Google Drive copy updates
+  by itself.
+- **From now on:** changing the customer on a bill makes the place of supply follow the new
+  customer's GSTIN again. A state you pick by hand still counts while that customer stays on the
+  bill.
+- **A warning** now shows on the bill when the place of supply is not the state of the customer's
+  GSTIN ("…GSTIN is from Himachal Pradesh (02), but the place of supply is Chandigarh (04)…"), with a
+  button to use the GSTIN's state. It shows even when More options is folded.
+- Every other bill was checked: all match their customer's GSTIN state.
+
+## 2026-12-22 — Customers: click a customer to see all their bills
+
+You asked for the same bills window on the Customers page.
+
+- On **Customers**, each customer's name is now a link, in the customer list and in the follow-up
+  list at the top. Clicking it opens a window with **every bill for that customer**, newest first:
+  the date, bill number, amount, what was received, what is still to receive, and whether it is Paid,
+  Part paid, Unpaid, Settled (with the amount let go), Draft or Cancelled.
+- At the top: how many bills, the total sold, the total received and what is **still to receive**.
+  Drafts and cancelled bills are listed but not added in.
+- **Click a bill to see its parts** and the GST on it. **View** opens the bill to see or print it.
+- **Money received** opens the payment window for that customer straight from here.
+- The Suppliers window and this one are now the same window, so they look and work alike.
+
+## 2026-12-22 — Suppliers: click a supplier to see all their bills
+
+You asked for a window with all the bills of a supplier when you click on them.
+
+- On **Suppliers**, each supplier's name is now a link. Clicking it opens a window with **every bill
+  from that supplier**, newest first: the date, the purchase number, **their bill number** (and its
+  date), the amount, what is paid, what is still to pay, and whether it is Paid, Part paid, Unpaid or
+  Not received yet.
+- At the top: how many bills, the total bought, the total paid and what is **still to pay**.
+- **Click a bill to see its parts**: part number, name, quantity, rate and amount, and the GST on it.
+- **Open** shows the scanned or attached bill, where one was kept.
+- **Pay** opens the payment window for that supplier straight from here.
+- On a phone each bill is a card, so the amounts are not cut off.
+
+## 2026-12-21 — Parts Lookup: a JCB tag on every part
+
+You asked for the JCB tag on every part in Parts Lookup.
+
+- Every part now carries a yellow **JCB** tag, in Boxes and in List, and the price list's name has it
+  too.
+- **Searching with "jcb" in front now works**: "jcb boom seal kit" or "jcb 332/Y7055" find the same
+  parts as without it. The JCB price list's descriptions rarely say JCB, so these used to find nothing.
+- **See photos** searches under the list's brand.
+- The brand belongs to the price list. Your current list is JCB. A new list is tagged by its file name
+  (a file called "CAT price list" becomes CAT) and JCB otherwise; **Change brand** beside the list's
+  name sets it by hand.
+
+## 2026-12-19 — Recording money received: the button says why it is waiting
+
+You could not record ₹26,365.92 received against RKCPL LTD's bill 805: Record Payment stayed grey.
+
+- Record Payment needs the **amount received** to match what is **applied to the bills**, to the
+  paisa. The window now always says what is missing: no amount yet, nothing applied yet, an amount
+  not applied (for example ₹26,366 received against ₹26,365.92 due), or more applied than received.
+  When the two differ, a button sets the amount received to what is applied.
+- **Typing only into a bill's Apply box is now enough:** Amount Received fills itself with what is
+  applied. Typing your own amount still works; clear it to go back to following the bills.
+- A bill's balance is shown with its paise (₹26,365.92, not ₹26,366), so the figure you copy is the
+  real one.
+
+## 2026-12-19 — No date, time or page title at the top of a printed bill
+
+You asked why "12/19/26, 10:38 AM … JDE ERP — Jai Durga Enterprises" printed at the top of the bill.
+
+- That line, and the web address and page number at the bottom, are added by the browser (Edge or
+  Chrome) in the page margin. Bills, the office copy, a month's bills and quotations now print with
+  **no page margin**, so the browser leaves them out. The bill keeps a 10 mm white border of its own,
+  and still fits on one A4 sheet.
+- The light grey strip that could show under the bill when "Background graphics" is ticked is gone:
+  printed pages are white all over.
+- If the line still shows, in the print window choose **More settings → Margins: Default** (or untick
+  **Headers and footers**).
+
+## 2026-12-17 — Parts from a bill that prints only codes get proper names
+
+You asked "what is this" about a part named `JCB-3DX-2021-22-STAB-400/03292-045-065-PR`.
+
+**What happened.** The KRISHNA HYDRAULICS bill (PO-1013) prints its NOK seal kits only as codes. Four
+of its lines were new to your Stock, so four parts were made with the code as both their name and
+their part number.
+
+**Fixed now.** Each code holds the JCB number of the kit, and your JCB price list confirms each is a
+seal kit, so the four are now set up like your other seal kits:
+
+| Was | Now |
+|---|---|
+| JCB-3DX-2021-22-STAB-400/03292-045-065-PR | **400/03292 Stabilizer Seal Kit (3DX 2021-22)** |
+| JCB-3DX-2021-22-BKT-336F1480-060-085-PR | **336/F1480 Bucket Seal Kit (3DX 2021-22)** |
+| JCB-3DX-2021-22-BOOM-336F1477-060-105-PR | **336/F1477 Boom Seal Kit (3DX 2021-22)** |
+| JCB-3DX-EXTRA-LIFT-336/F1985-PR | **336/F1985 Loader Lift Seal Kit (3DX Xtra)** |
+
+- Category Seals, HSN 4016, and Fits filled in. The supplier's code is kept as an **other number** on
+  each, so the next KRISHNA bill with that code finds the same part.
+- Each change is in the Log Book. Their selling price is still the same as cost: set your price.
+
+**From now on**, when a scanned bill has an item that is only a code with a JCB number in it, the new
+part is named the same way, using the JCB price list in Parts Lookup. A code without a JCB number,
+or one the price list does not know, is kept as it is rather than guessed.
+
+## 2026-12-17 — Groq reads bills again
+
+You sent a screenshot: "No AI service could answer: Groq no longer offers the model it is set to use,
+Z.ai (GLM) could not be reached, Google could not be reached."
+
+- **Groq:** Groq retired the picture-reading model the ERP used (Qwen 3.6) on 14 September 2026,
+  so every bill photo or PDF sent to Groq had been failing. It now uses Groq's replacement, **Qwen
+  3.8**, which reads bills the same way. Groq is the quickest of your free AIs, so scans should
+  rarely fail now when Google is busy.
+- **GLM (Z.ai):** its free picture model sometimes says "temporarily overloaded" for a moment. The
+  ERP now waits 2 seconds and asks once more before moving on.
+- **Google** was simply overloaded at that moment ("high demand"); nothing to change on our side.
+- A PDF bill is now read up to its first **3 pages** (the most Groq's model accepts at once).
+
+## 2026-12-17 — A PDF bill scans even when Google's AI is busy
+
+You sent a screenshot: scanning a PDF bill said "Reading a PDF needs Google's AI, and it is not
+available right now". Google had not answered in time, and the other AI services cannot open a PDF.
+
+- **The ERP now turns each page of a PDF into a picture before scanning it**, in your browser, in
+  under a second. The AI reads the pictures, so when Google is busy, Groq or GLM reads the bill
+  instead, exactly as they already did for a photo of a bill.
+- Up to 4 pages are read, together, as one bill.
+- The PDF itself is still what is kept as the bill, in Bills & Invoices and Google Drive.
+- The same applies to **Stock → upload a list** when the list is a PDF.
+- Only if a PDF cannot be drawn in the browser does the scan fall back to Google alone, and then
+  the old message (take a photo instead, or try again in a few minutes) still appears.
+
+## 2026-12-16 — Type a customer's GST number and their details fill in
+
+You asked for the customer's details to fill in on the bill from their GST number, as other billing
+software does.
+
+- **On a bill**, under Customer, there is a new box: **Or type the customer's GST number**.
+  - A customer you have **already saved** is chosen at once, with their address, and the place of
+    supply follows their state.
+  - A **new** GST number opens **Add Customer Account** with the number filled in. The **name, Bill
+    To address (with state and PIN code) and GST status** then fill in by themselves from the GST
+    records. Press **Save Customer** and the customer is on the bill.
+  - A mistyped number says so straight away.
+- **On the Customers page**, the GST number is now the first box of Add a customer, and fills in the
+  rest the same way. If that GST number is already saved for another customer, it says so instead,
+  so you don't add the same customer twice.
+- Only boxes that are still empty are filled, so nothing you typed is lost. The GST records' legal
+  name is used; **Use the trade name** swaps in the shop name when they have one.
+- A GST number that is **cancelled or suspended** in the GST records is shown in yellow, with a
+  warning to check before giving a GST bill.
+- **What it costs:** the details come from gstinapi.in, a GST data service. It gives up to 75 free
+  lookups (no card needed), then packs from ₹199 for 250. One lookup is used only for a new GST
+  number; a saved customer, a mistyped number or a failed lookup uses none. The form shows how many
+  free lookups are left, and each lookup is written in the Log Book.
+- **To switch it on:** add the key from gstinapi.in in Vercel as `GSTIN_API_KEY`, then redeploy.
+  Until then, everything else above works and the name and address are typed by hand.
+
+## 2026-12-16 — Local names in Parts Lookup, and editing a listing that is on the website
+
+**Parts Lookup: local names.** You asked for a way to give parts the names they are called by locally.
+
+- Every part in Parts Lookup has an **Add local name** button. Type the name customers and mechanics
+  use, such as "kamani" or "bucket wala pin", in English or Hindi, and press **Add**. A part can have
+  up to 10 names, and you can remove one with its ×.
+- The **search finds the part by its local names**, so typing "bucket wala" finds the part you named
+  that. The names show on the part as **Also called**, in both Boxes and List view.
+- The names are kept by part number, so they **stay when you upload a new price list**.
+- Adding or removing a name is recorded in the Log Book.
+
+**Website Catalog: editing a live listing.** You said there was no way to edit a part that is
+already on the website. The editor always allowed it, but it did not look that way.
+
+- In the Website Catalog list, **Open** is now **Edit**, and the part's name opens it too.
+- On a listing that is live, a note says that you can change anything and press **Save and update
+  website**. The website shows the change within a minute, with no need to unpublish it first.
+- In **Stock**, a part's window now shows **On your website** with an **Edit website listing**
+  button when it has a listing.
+
+## 2026-12-15 — Parts Lookup: a photo link on every part
+
+You asked for a link to the part's photos, so you can recognise a part quickly.
+
+- Every box in **Parts Lookup** now has a **See photos** link. It opens Google Images in a new tab,
+  searched for "JCB", the part number and its description (for example "JCB 811/50483 PIVOT PIN
+  50X250MM").
+- **List** view has a new **Photos** column with the same link.
+- If you stock the part and have added your own photo to it in Stock, that photo is shown in the box
+  as well.
+
+## 2026-12-15 — Parts Lookup: the JCB price list as a reference
+
+You asked for a lookup to find any part in the JCB price list, kept as a reference and not added to Stock.
+
+- **New screen: More → Parts Lookup.** Upload the price list once with **Upload a price list** (the
+  JCB Dealer Price List Excel file). Every part in it is kept, all 87,675, only as a reference:
+  nothing goes into Stock, bills or reports.
+- **Search** by part number, written any way (332/Y7055, 332-y7055), or by words, even where the list
+  runs them together ("pivot pin" finds PIVOTPIN). An exact part number comes first.
+- **Filter** by part type (Filters, Seals & Gaskets, Pins & Bushes and so on), by machine
+  (backhoe loader, excavator, telehandler...) and by **Fits the 3DX** or **Older 3D (check)**.
+- Each part is shown in its own **box**: part number, description, part type and machine, MRP,
+  dealer price, GST and HSN, a **Fits 3DX** tag, and whether you already stock it ("3 in stock",
+  "In your list, 0 left" or "Not stocked"). **List** shows the same as a table.
+- When JCB sends a new list, upload it the same way: it replaces the old one only once it has fully
+  loaded, so a failed upload never leaves the screen empty.
+
+## 2026-12-14 — Freight paid separately, shared over the items
+
+You asked for a way to enter freight by hand when it is not on the bill, shared among the items by
+their value.
+
+- The scanned-bill review screen has a new box: **Freight paid separately, not on this bill (₹)**.
+- The amount is **shared over the items by their value** and added to each part's cost in Stock.
+  For example, ₹350 on items worth ₹2,100, ₹1,300 and ₹100 adds ₹210, ₹130 and ₹10.
+- It is **not added to what you owe the supplier**: the bill's total and the supplier balance stay
+  as the bill says. Under the items: "+ Freight paid separately ₹350 = these parts cost ₹4,480 in all".
+- Freight printed **on** the bill still goes in **Freight / other charges on this bill**, which is
+  added to the bill's total with GST.
+
+## 2026-12-14 — Scanned bills read discounts and freight
+
+You found that a scanned bill's discount was not read, so the ERP's total was quite different from
+the bill's.
+
+- The scan now reads **each item's discount** (Disc %, or a lower amount printed for the line), a
+  **discount on the whole bill** (cash or trade discount), and **freight or other charges**.
+- Each part's cost in Stock is its rate less its discount, less its share of the bill discount,
+  plus its share of freight, plus GST. So the purchase total matches the bill.
+- On the review screen: a **Disc %** box on every item, and **Discount on the whole bill** and
+  **Freight / other charges** boxes above the items. Under the items: Items, Discount, Freight,
+  Before GST, GST and Total, with **"✓ Matches the bill's total"** or how much it differs.
+
+## 2026-12-14 — What to Order starts empty
+
+You asked for the What to Order list to be empty, with only the parts you add on it.
+
+- The list no longer fills itself with every part that is out of stock or running low. Type a part
+  name or number in the box to add what you want to order.
+- **Add what is running low** is still there as a button, for when you do want those parts.
+- Your saved list was cleaned up once: the parts you had **ticked** were kept and the unticked ones
+  removed. Press **Clear** to empty it completely.
+
+## 2026-12-14 — Scanned bills now include GST
+
+You noticed that a scanned bill did not add GST to the items' prices. The scan read each rate as
+printed (before GST), so the purchase total was short of the bill, the supplier balance was short by
+the GST, and the GST was never recorded.
+
+- The scan now also reads the bill's **GST rate**, whether its rates are **before GST or already
+  include it**, and the bill's **grand total**.
+- As you chose, **each part's cost in Stock includes the GST you pay**: ₹1,200 + 18% goes in as
+  ₹1,416. The purchase total is the bill's total with GST, which is what you owe the supplier.
+- The GST is also saved on the purchase (for example "including ₹630 GST"), so you have the figure
+  for your GST return.
+- On the review screen, above the items: **GST on this bill** (No GST, 5, 12, 18, 28%) and **Rates
+  printed on the bill are: Before GST / Already include GST**. Each line can have its own rate (a
+  bill can mix 18% and 28%) and shows its cost with GST.
+- The total is checked against the total printed on the bill: "✓ Matches the bill's total", or how
+  much it differs, so a wrong rate is caught before saving.
+- If the scan cannot see any GST, a supplier with a GSTIN is taken as 18% added on top, and one
+  without a GSTIN as no GST. Check it on the review screen.
+- Purchases already recorded (PO-1011) are not changed.
+
+## 2026-12-13 — Free GLM (Z.ai) added as an AI backup
+
+You asked for a free Chinese AI as good as Gemini. Zhipu's GLM "Flash" models on Z.ai are free and
+can read photos, so they are now a backup.
+
+- **What it does:** writes report summaries and advice with glm-4.7-flash, and reads supplier bill
+  **photos** with glm-4.6v-flash. It does not read PDF bills and does not make pictures; those stay
+  with Google Gemini.
+- **Where it sits:** after Gemini and Groq, before Cerebras. If Claude's key is added, Claude still
+  goes first.
+- **To switch it on:** make a key at z.ai (API keys), then in Vercel → jde-erp → Settings →
+  Environment Variables add `ZAI_API_KEY` with that key, and redeploy. Until then nothing changes.
+- **Good to know:** bills and figures sent to it go to Z.ai's servers (a Chinese company). The
+  free models take one request at a time, so when busy the ERP simply moves on to the next service.
+
+## 2026-12-13 — AI: a service out of credit no longer slows every answer
+
+You asked whether all the AI services are working. Checked in Vercel on 13 December at about 9:50 PM:
+Groq answers; Google (Gemini) was briefly overloaded (Google's side, temporary); Cerebras says
+"payment required" (its free use has ended); Claude and OpenRouter have no key yet.
+
+- Cerebras's "payment required" reply was not recognised, so the ERP asked Cerebras first on every AI
+  request and waited for it to refuse. An account out of credit is now set aside for 10 minutes at a
+  time, like one that has used up its free allowance, so the working services answer straight away.
+
+## 2026-12-13 — HSN codes filled in automatically
+
+You asked why new parts always had a blank HSN code, and for it to be filled in automatically.
+
+- **Every new part now gets an HSN code**, however it is added: Stock → Add a part, New part on a
+  bill, a scanned purchase bill, or an uploaded list. If you leave the HSN box blank, the box shows
+  the code it will save, with the reason under it (for example "Filled in: usual code for
+  filters"). Type over it to use your own code.
+- How it is worked out, from your own parts first:
+  1. the same part already in Stock;
+  2. your parts with a similar name ("Boom Tube (2006)" takes 8412, like your "boom tube 3dx");
+  3. a word in the name (filter 8421, bearing 8482, seal 4016, oil 271019, pump 8413, bolt/nut
+     7318 and so on), checked against the part's category;
+  4. the code most of your parts in that category use;
+  5. otherwise 8431, the usual code for JCB machine parts.
+- Checked against your 344 parts that already had codes, it agreed with your code (first 4 digits)
+  84% of the time. Most differences were parts you had coded two different ways.
+- The 7 parts added this week without a code were filled in: SP-00295 Planetary Gear Complete Set
+  8483, SP-00296 and SP-00299 KPC Kit 8431, SP-00297 BKT Pin bush kit 8431, SP-00298 KING PIN KIT
+  8431, SP-00302 SERVO API CK 4 15l 271019, SP-00303 Boom Tube (2006) 8412.
+- These are best guesses. Ask your accountant to confirm the codes on your best-selling parts once.
+
+## 2026-12-13 — Add a new part while making a bill
+
+You asked for a quick way to add a part that is not in Stock yet, without leaving the bill.
+
+- When the search box on a bill finds nothing, it now offers **Add “…” to Stock**. Press it, or just
+  press **Enter**. A **New part** button above the search box does the same at any time.
+- A small form opens with what you typed already filled in: a leading part number (like GN-U107)
+  goes in Part number and the rest in the name. Only three things are needed: the **name**, the
+  **selling price**, and **how many you have now** (count the ones on this bill too). Cost price,
+  HSN code, brand and category are optional. A blank part number gets the next SP- number.
+- **Add to Stock & bill** saves the part in Stock, with its cost as its first batch so profit is
+  right from its first sale, and puts it on the bill at that price. The bill stays open where you
+  left it, and the part is found by search from then on.
+- A part already in Stock is named instead of added twice ("32/925694 is already in Stock as Fuel
+  filter 3DX"), so you can pick it from the list instead.
+- **Bill it as a one-off line** is still there for something you will never stock (like a
+  service charge). It moves no stock and is not saved as a part.
+
+## 2026-12-13 — AI: no paying twice for one answer
+
+You asked to cut the AI's token use.
+
+- **Claude is no longer raced.** When an AI answer took more than a few seconds, the ERP started a
+  free service alongside it and used whichever finished first. If the free one won, Claude's work
+  was thrown away but still paid for. Now Claude is given its full time; a free service only steps
+  in when Claude actually fails (busy, out of credit, or no answer), and then at once.
+- **Token use is logged per feature** in the server log (Vercel → Logs, search "[ai] anthropic"),
+  e.g. "purchase_document: 2,710 in, 1,402 out", so the real figures can be checked against the
+  estimate. What you are billed is on the Usage page at console.anthropic.com.
+
+## 2026-12-13 — Claude Haiku as the main AI
+
+You asked to add Claude Haiku, so the AI stops failing when the free services run out.
+
+- The ERP can now use **Claude Haiku 5.5** (Anthropic). Once its key is added, it answers **first**
+  for everything: bill scans (photos and PDFs), part details, blog articles, report summaries and
+  advice. It is paid, so there is no daily free limit to run out.
+- The free services (Google Gemini, Groq, Cerebras, OpenRouter) stay as **backups**: if Claude is
+  busy or out of credit, the next one answers by itself. **Photos are still made by Google Gemini**
+  (Claude does not draw).
+- Rough cost at your usage: a few rupees a month for text and bill scans (about ₹0.11 a scan).
+- **To switch it on** (one time): create a key at console.anthropic.com (add a little credit under
+  Billing), then in Vercel → your ERP project → Settings → Environment Variables add
+  `ANTHROPIC_API_KEY` with that key, and redeploy. Until then everything works exactly as before.
+- If every service fails, the message now names Claude too, and says to top up its credit when
+  that is the reason.
+
+## 2026-12-13 — What to Order: tick the parts to order
+
+You said you couldn't choose which items on What to Order to add and which not.
+
+- Each part on the requirement sheet now has a **tick box**, and the box at the top ticks or
+  unticks them all. An unticked part stays on the sheet (greyed) for another day but is left out
+  of this order: Print, WhatsApp, Copy and Make purchase use only the ticked parts, and the count
+  and rough cost below the list follow them ("2 of 3 parts ticked · 17 pcs · about ₹9,150").
+- **Order from:** type or pick the supplier next to Make purchase. Before, Make purchase stayed
+  greyed out unless every part on the sheet named the same supplier, or one was picked in "Show".
+  When all the ticked parts name the same supplier, it is filled in for you.
+- What you tick is remembered on this computer, like the rest of the sheet.
+
+## 2026-12-12 — HSN codes from scanned bills
+
+You asked for the HSN code of every scanned item.
+
+- **HSN has its own column** on the Record Purchase from File screen, next to each item. It used
+  to be a small box tucked under the item.
+- **The scan reads more HSN codes.** It reads each line's HSN/SAC column, and when the bill prints
+  HSN only in its tax summary at the bottom with a single code for the whole bill, it uses that
+  code for every line. Codes are kept as digits ("8431.49.90" becomes 84314990).
+- **Hints on each line:** a part you already have shows its own HSN ("Your part has 8708"); a
+  new item with no HSN says "Not on the bill; type it"; a code that isn't 4, 6 or 8 digits is
+  flagged.
+- When you record the purchase, **new parts are created with their HSN code**, and a part you
+  already have gets the bill's HSN only where its own is blank. An HSN you entered yourself is
+  never replaced.
+
+## 2026-12-12 — Choose which items on a scanned bill to add
+
+You asked for a way to pick which items from a scanned bill get added and which don't.
+
+- Each item on the **Record Purchase from File** screen now has a **tick box**. Untick anything
+  you don't want in stock: freight, an item you returned, a line the scan misread.
+- The box at the top of the column ticks or unticks every item at once.
+- An unticked item shows **Not added**. It isn't counted in the total or the balance to the
+  supplier, isn't checked for problems, and isn't recorded.
+- Below the list it says how many items will be added ("2 of 3 items will be added"), and the
+  message after saving says how many were left off.
+
+## 2026-12-12 — Scanned bills now read the supplier's phone and email
+
+You said scanning a bill did not pick up the supplier's number and email.
+
+- **Scan a bill** now also reads the supplier's **phone number** and **email** from the bill's
+  letterhead or footer (theirs, not yours). If several numbers are printed, the first is used.
+- They show on the review screen in **Supplier phone** and **Supplier email**, where you can correct
+  them before recording.
+- When you record the purchase they are saved to the supplier: on a new supplier straight away, and
+  on an existing one only where its phone, email or GSTIN is still blank. Anything you typed for a
+  supplier before is never replaced. The message after saving says what was added.
+
+## 2026-12-12 — Supplier categories, editing suppliers, and linking bill items by hand
+
+You said you couldn't add a supplier's category, and that a scanned bill should let you pick the
+right part when the supplier calls it something else.
+
+- **Supplier category:** type any category you like (e.g. "Hydraulic hoses"). Suggestions show the
+  categories you've already used plus common ones (JCB parts, Hydraulics, Seals, Bearings…). It was
+  a fixed list of six car-part names before.
+- **Edit a supplier:** each supplier now has an **Edit** button for category, phone, email, GSTIN
+  and credit terms. The name stays as it is, because purchases and payments are filed under it.
+  Adding a supplier whose name already exists now says so instead of making a second one.
+- **Scan a bill → "Pick from my parts":** a line that matches nothing in Stock now has a **Pick
+  from my parts** button. Search your parts the same way as on a bill and choose the right one.
+  A matched line has **Wrong part? Pick another**, and "Same part?" has **Pick another** too.
+- **The ERP remembers it:** when you record the purchase, it keeps what *that supplier* calls the
+  part. Their next bill matches that line by itself ("you linked this supplier's name for it
+  before"). It is per supplier, so one supplier's wording never changes how another's bill reads.
+  A part number printed on the bill still counts first.
+
+## 2026-12-10 — Job Cards fixed and filled out
+
+You said the job card was broken, with features missing. Fixed and added:
+
+- **More details on each job:** customer phone (filled in from the customer), hour meter reading,
+  mechanic, date promised, estimate given, labour charges, and work done.
+- **Labour goes on the bill:** when you press **Bill & take payment**, the labour charge is added
+  to the job's bill as its own line, "Labour / service charges (JOB-1004)".
+- **Overdue jobs:** a job past its promised date shows **Overdue**, and a note at the top says how
+  many there are.
+- **Print job card:** a full A4 job card with your shop's name, the machine, complaint, work done,
+  parts and labour, and signature lines for the customer, the mechanic and the shop.
+- **Repair done** asks what work was done. A ready job then has **Tell customer on WhatsApp**
+  (machine, work done, parts + labour) and **Call**.
+- **Search** by job number, customer, machine number, phone or mechanic.
+- **Estimate vs actual:** each job shows parts + labour against the estimate given.
+- **Cancel job** now works when parts are on it: the draft bill is deleted with it and the parts go
+  back in stock. Before, it told you to go and delete the bill in Sales first.
+- **Fixed:** a job whose bill was deleted (like JOB-1004) now says so plainly, and "Add parts"
+  starts a fresh bill.
+- **Fixed:** opening a job's bill straight from its link, or after refreshing the page, could say
+  "That job card was not found".
+
+## 2026-12-10 — Reports fixed
+
+You said Reports had things that didn't make sense. Fixed:
+
+- **Profit was wrong:** every part you have sold went into stock with a cost of ₹0, so Reports
+  counted the whole sale as profit. Now a sale from ₹0 stock counts as "cost not known", and Reports
+  says which parts need a cost price, with an **Add cost prices** button. Once you add a part's
+  cost price, its past sales use it (marked as an estimate). Same on Profit by Part.
+- **Revenue vs. Costs** now compares sales before GST with costs, like for like (it compared sales
+  with GST against costs without it).
+- **GST:** input tax credit counts only purchases actually received. If purchases carried more GST
+  than sales, it shows the credit carried forward instead of ₹0.
+- **GST tab → GSTR-1 summary for your CA:** sales split into B2B (buyers with a GSTIN) and B2C, and
+  an **HSN-wise summary** (quantity, taxable value, IGST, CGST, SGST/UTGST per HSN code), worked out
+  from the bills as printed. Sales on parts with no HSN code are flagged.
+- **Sales tab:** every bill in the period (25 at a time, then Show all), each opening the bill;
+  dates written out; what is still owed; Paid / Part paid / Unpaid; and **Top customers**.
+- **Stock Value:** blank categories read "No category", sorted by value, and it says how many parts
+  in stock have no cost or sale price (they count as ₹0), with an **Add prices** button.
+  "Expected Margin" is now "Profit if all sold".
+
+## 2026-12-10 — Your bank details on bills
+
+You asked for the shop's bank details on the bill, in a separate box.
+
+- **Settings → Companies → Edit → Bank details on bills:** bank name, account number, IFSC code and
+  branch. The IFSC is checked as you type (4 letters, a 0, then 6 letters or digits).
+- Every bill then prints a **Company's Bank Details** box of its own, under the grand total:
+  account name (your company), bank name, account number, IFSC and branch. Both copies print it,
+  and the saved PDF is redrawn with it.
+- Leave the account number blank to keep the box off the bill.
+
 ## 2026-12-09 — Margin is now profit on cost
 
 You said the margin was the wrong calculation: a part bought at ₹1,200 and sold at ₹8,500 showed

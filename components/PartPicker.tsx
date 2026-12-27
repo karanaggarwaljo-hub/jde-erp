@@ -36,6 +36,10 @@ export type PartPickerProps<T extends PickablePart> = {
   onPick: (part: T) => void;
   /** Recording something that is not in the catalogue. Omitted hides the option entirely. */
   onCustom?: (description: string) => void;
+  /** Adding what was typed to Stock as a new part (components/sales/QuickAddPart.tsx). Omitted
+   *  hides the option. Offered first when nothing matches: a real part moves stock and is found
+   *  next time, where a one-off line does neither. */
+  onCreate?: (typed: string) => void;
   /** Saves the word typed as another name for the part it found (lib/part-names.ts). Given, a
    *  part found under a shop word or a near spelling offers to remember that word. */
   onRememberName?: (part: T, name: string) => Promise<void>;
@@ -50,7 +54,7 @@ export type PartPickerProps<T extends PickablePart> = {
 
 const MAX_RESULTS = 8;
 
-export default function PartPicker<T extends PickablePart>({ parts, onPick, onCustom, onRememberName, lastTraded, lastLabel = 'last', disabled, autoFocus }: PartPickerProps<T>) {
+export default function PartPicker<T extends PickablePart>({ parts, onPick, onCustom, onCreate, onRememberName, lastTraded, lastLabel = 'last', disabled, autoFocus }: PartPickerProps<T>) {
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState(0);
   const [open, setOpen] = useState(false);
@@ -112,6 +116,14 @@ export default function PartPicker<T extends PickablePart>({ parts, onPick, onCu
     const scanned = scannedPart(query, parts);
     if (scanned) return pick(scanned);
     if (matches.length === 1) return pick(matches[0].part);
+    // Nothing in Stock by that name or number — a part never entered, or a barcode never seen.
+    // Enter offers to add it, the same as the button under the box.
+    const typed = query.trim();
+    if (onCreate && matches.length === 0 && typed.length >= 2) {
+      setQuery('');
+      setOpen(false);
+      onCreate(typed);
+    }
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -246,18 +258,35 @@ export default function PartPicker<T extends PickablePart>({ parts, onPick, onCu
             <AlertTriangle size={14} className="text-muted" aria-hidden="true" />
             <span className="text-muted text-sm">Nothing in Stock matches “{query.trim()}”.</span>
           </div>
-          {onCustom && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm mt-2"
-              onMouseDown={(event) => {
-                event.preventDefault();
-                onCustom(query.trim());
-                setQuery('');
-                setOpen(false);
-                inputRef.current?.focus();
-              }}
-            ><Plus size={13} /> Bill it as a one-off line</button>
+          {(onCreate || onCustom) && (
+            <div className="flex gap-2 mt-2" style={{ flexWrap: 'wrap' }}>
+              {onCreate && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    const typed = query.trim();
+                    setQuery('');
+                    setOpen(false);
+                    onCreate(typed);
+                  }}
+                ><Plus size={13} /> Add “{query.trim()}” to Stock</button>
+              )}
+              {onCustom && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    onCustom(query.trim());
+                    setQuery('');
+                    setOpen(false);
+                    inputRef.current?.focus();
+                  }}
+                ><Plus size={13} /> Bill it as a one-off line</button>
+              )}
+            </div>
           )}
         </div>
       )}

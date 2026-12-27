@@ -42,6 +42,8 @@ import { useCompanyTable } from '@/lib/useCompanyTable';
 import { usePartPhotos } from '@/lib/usePartPhotos';
 import { buildCustomerLedger } from '@/lib/customer-ledger';
 import AddCustomerModal from '@/components/AddCustomerModal';
+import { createPart } from '@/lib/client-inventory';
+import type { QuickPartInput } from '@/lib/quick-part';
 import PartPicker from '@/components/PartPicker';
 import ReceivePaymentModal from '@/components/ReceivePaymentModal';
 import { useEntryIntent } from '@/lib/use-entry-intent';
@@ -51,6 +53,9 @@ import FixBillModal from '@/components/sales/FixBillModal';
 import BillPickerModal from '@/components/sales/BillPickerModal';
 import SummaryLine, { type SummaryFact } from '@/components/SummaryLine';
 import RowMenu from '@/components/RowMenu';
+import WhatsAppIcon from '@/components/WhatsAppIcon';
+import WhatsAppBillDialog from '@/components/sales/WhatsAppBillDialog';
+import { shareBlockedReason } from '@/lib/bill-share';
 import { amountReceived, billTotals, lineDiscountAmount, lineDiscountPercent, lineGross, lineNet } from '@/lib/invoice-totals';
 import {
   DRAFT_STATUS,
@@ -69,8 +74,8 @@ import {
   type Quotation,
 } from '@/lib/sales-types';
 import { EMPTY_DISPATCH, dispatchOf, type InvoiceDispatch } from '@/lib/invoice-dispatch';
-import { supplyTax } from '@/lib/gst-supply';
-import { jobReference, readJobLink, type JobCard } from '@/lib/job-cards';
+import { NO_PLACE_CHOICE, placeChoiceFor, supplyTax, type PlaceChoice } from '@/lib/gst-supply';
+import { jobReference, labourLineName, readJobLink, type JobCard } from '@/lib/job-cards';
 import { useRouter } from 'next/navigation';
 import { shopDay } from '@/lib/logbook';
 
@@ -92,6 +97,27 @@ function todayIso() {
 // How many invoice rows are painted at once. Every invoice is already in memory — this changes
 // nothing about what is loaded, only how much of it is rendered, so paging costs no extra request.
 const PAGE_SIZE = 25;
+
+/** A Stock row as the part search and the bill's lines know it. `value` is what a line stores and
+ *  what the save path matches on. Numbers are coerced here: Postgres numeric columns arrive as
+ *  strings over the REST API, and the search ranking and the stock/below-cost warnings compare them. */
+function partOptionOf(product: Product, label: string, photo: string | null): PartOption & { photo: string | null } {
+  return {
+    id: product.id,
+    value: label,
+    otherNumbers: product.other_numbers ?? [],
+    otherNames: product.other_names ?? [],
+    price: Number(product.sale_price) || 0,
+    costPrice: Number(product.cost_price) || 0,
+    category: product.category,
+    partNumber: product.part_number,
+    name: product.name,
+    brand: product.brand,
+    stock: Number(product.current_stock) || 0,
+    hsn: product.hsn_code,
+    photo,
+  };
+}
 
 // Reference data, not business data: the statutory GST state codes, which are the first two
 // digits of every GSTIN. Used only to name the place of supply on a tax invoice — nothing here
@@ -137,7 +163,7 @@ const SALES_ENTRY_KINDS = ['sale', 'payment', 'return'] as const;
 export default function SalesPage() {
   const { rows: products, loading: productsLoading, reload: reloadProducts, update: updateProduct, activeCompany } = useCompanyTable<Product>('products');
   const photoFor = usePartPhotos();
-  const { rows: customers, create: createCustomer, reload: reloadCustomers } = useCompanyTable<Customer>('customers');
+  const { rows: customers, create: createCustomer, update: updateCustomer, reload: reloadCustomers } = useCompanyTable<Customer>('customers');
   const { rows: invoices, loading: invoicesLoading, reload: reloadInvoices } = useCompanyTable<Invoice>('invoices');
   const { rows: quotations, loading: quotationsLoading, reload: reloadQuotations } = useCompanyTable<Quotation>('quotations');
   const { rows: invoiceItems, loading: invoiceItemsLoading, reload: reloadInvoiceItems } = useCompanyTable<InvoiceItem>('invoice_items');
@@ -151,30 +177,25 @@ export default function SalesPage() {
   // Only to grey out Edit and Delete on an invoice goods have already come back against.
   const { rows: salesReturns, reload: reloadSalesReturns } = useCompanyTable<SalesReturnRow>('sales_returns');
 
-  // `value` is what a line stores and what the save path matches on, so it stays exactly the
-  // label it has always been. The rest are fields off the same already-loaded product row, used to
-  // search for the part and to describe the line once it is on the invoice.
-  //
-  // Numbers are coerced here rather than at each use: Postgres numeric columns arrive as strings
-  // over the REST API, and the search ranking and the stock/below-cost warnings compare them.
   // Each part's label, unique even for one part kept in two brands (lib/trade-history.ts). A line
   // is matched back to its part by this label, so every lookup below uses the same one.
   const labelOf = useMemo(() => partLabeler(products), [products]);
-  const partOptions = useMemo(() => products.map((product) => ({
-    id: product.id,
-    value: labelOf(product),
-    otherNumbers: product.other_numbers ?? [],
-    otherNames: product.other_names ?? [],
-    price: Number(product.sale_price) || 0,
-    costPrice: Number(product.cost_price) || 0,
-    category: product.category,
-    partNumber: product.part_number,
-    name: product.name,
-    brand: product.brand,
-    stock: Number(product.current_stock) || 0,
-    hsn: product.hsn_code,
-    photo: photoFor(product)?.url ?? null,
-  })), [products, photoFor, labelOf]);
+  const partOptions = useMemo(
+    () => products.map((product) => partOptionOf(product, labelOf(product), photoFor(product)?.url ?? null)),
+    [products, photoFor, labelOf]
+  );
+
+  // A part sold before it was ever entered in Stock, added from the bill (components/sales/
+  // QuickAddPart.tsx) by the same save Stock uses, so it gets its opening batch and a part number
+  // decided by the database. Returned as the option the bill puts on as a line. Its label is worked
+  // out against the catalogue as it is once the new part is in it, which is what the reload below
+  // makes `partOptions`, so the line still matches its part when the bill is saved.
+  const quickAddPart = useCallback(async (input: QuickPartInput): Promise<PartOption> => {
+    if (!activeCompany) throw new Error('No company is active. Reload the page and try again.');
+    const created = await createPart({ companyId: activeCompany.id, ...input }) as unknown as Product;
+    await reloadProducts();
+    return partOptionOf(created, partLabeler([...products, created])(created), null);
+  }, [activeCompany, products, reloadProducts]);
 
   // A customer's word for a part, saved from the bill the first time the part is found under it
   // (components/PartPicker.tsx), so next time it is found straight away.
@@ -188,8 +209,12 @@ export default function SalesPage() {
   const [search, setSearch] = useState('');
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
   const [showAddCustomer, setShowAddCustomer] = useState(false);
+  // A GST number typed on the bill for a customer not saved yet: the new-customer form starts with it.
+  const [newCustomerGstin, setNewCustomerGstin] = useState('');
   const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
   const [viewingInvoice, setViewingInvoice] = useState<Invoice | null>(null);
+  // The bill being sent on WhatsApp (components/sales/WhatsAppBillDialog.tsx).
+  const [whatsappInvoice, setWhatsappInvoice] = useState<Invoice | null>(null);
   // Putting a bill right: goods came back, the bill is cancelled, or it is deleted. One window
   // for all three (components/sales/FixBillModal.tsx), opened from a bill's row, from the bill it
   // is viewed in, or from the "Return or cancel a bill" button, which first asks which bill.
@@ -241,8 +266,13 @@ export default function SalesPage() {
   const [lines, setLines] = useState<InvoiceLine[]>([]);
   const [discountPercent, setDiscountPercent] = useState(0);
   const [gstPercent, setGstPercent] = useState(18);
-  // The place of supply picked on the bill; '' follows the customer's GSTIN, else the shop's state.
-  const [placeOfSupplyChoice, setPlaceOfSupplyChoice] = useState('');
+  // The place of supply picked on the bill, and the customer on the bill when it was picked (a saved
+  // bill's place counts as picked for its saved customer). It counts only while that customer stays
+  // on the bill: once the customer changes, the place follows the new customer's GSTIN again, else
+  // the shop's state. A bill first saved as a Walk-in draft (December 2026) stored the shop's state;
+  // changing it to a customer from another state kept Chandigarh, and it came out CGST + UTGST
+  // instead of IGST.
+  const [placeChoice, setPlaceChoice] = useState<PlaceChoice>(NO_PLACE_CHOICE);
   const [dispatch, setDispatch] = useState<InvoiceDispatch>(EMPTY_DISPATCH);
   // Whether the rates typed on the lines are before GST (tax added on top) or already include it
   // (tax carved out of them). Only ever changes how the same typed numbers are read.
@@ -313,6 +343,8 @@ export default function SalesPage() {
   };
 
   const selectedCustomer = customers.find((c) => c.name === customer);
+  const placeOfSupplyChoice = placeChoiceFor(placeChoice, customer);
+  const setPlaceOfSupplyChoice = (code: string) => setPlaceChoice({ code, forCustomer: customer });
 
   // What this customer was actually charged for each part last time, which is the question being
   // asked whenever a rate is set at the counter. Built from invoices already loaded for the list,
@@ -422,7 +454,7 @@ export default function SalesPage() {
     setDiscountPercent(0);
     setGstPercent(18);
     setGstInclusive(false);
-    setPlaceOfSupplyChoice('');
+    setPlaceChoice(NO_PLACE_CHOICE);
     setDispatch(EMPTY_DISPATCH);
     setInvoiceDate(todayIso());
     setInvoiceNumber('');
@@ -444,7 +476,7 @@ export default function SalesPage() {
     // Older invoices have no stored rate at all, so 18 stays the fallback for those only.
     setGstPercent(invoice.gst_percent == null ? 18 : Number(invoice.gst_percent));
     setGstInclusive(invoice.gst_mode === 'inclusive');
-    setPlaceOfSupplyChoice(invoice.place_of_supply ?? '');
+    setPlaceChoice({ code: invoice.place_of_supply ?? '', forCustomer: invoice.customer === WALK_IN_CUSTOMER ? '' : invoice.customer });
     setDispatch(dispatchOf(invoice));
     setLines(items.map((item) => ({ part: savedLineLabel(item, productsById), qty: Number(item.qty), price: Number(item.unit_price), discount: Number(item.discount_percent ?? 0), custom: !item.product_id })));
     const paid = Number(invoice.paid);
@@ -724,7 +756,12 @@ export default function SalesPage() {
     return () => clearTimeout(timer);
   }, []);
   useEffect(() => {
-    if (!jobLink || jobCardsLoading || invoicesLoading || invoiceItemsLoading || productsLoading) return;
+    // Waits for the company too: until it has loaded, every table reads as empty and finished, so
+    // a job opened straight from its link (or after a refresh) was reported as not found.
+    if (!jobLink || !activeCompany || jobCardsLoading || invoicesLoading || invoiceItemsLoading || productsLoading) return;
+    // For a moment after the company loads, the job cards still read as an empty, finished list;
+    // the job is looked for again once they arrive, rather than reported missing.
+    if (jobCards.length === 0) return;
     const timer = setTimeout(() => {
       setJobLink(null);
       const job = jobCards.find((row) => row.id === jobLink.jobId);
@@ -740,6 +777,14 @@ export default function SalesPage() {
       else {
         openInvoice(job.customer);
         setDispatch({ ...EMPTY_DISPATCH, other_reference: jobReference(job) });
+      }
+      // Billing the job: its labour charge goes on the bill as its own line, once.
+      const labour = Number(job.labour ?? 0);
+      if (jobLink.purpose === 'bill' && Number.isFinite(labour) && labour > 0) {
+        const name = labourLineName(job);
+        setLines((current) => (current.some((line) => line.part === name)
+          ? current
+          : [...current, { part: name, qty: 1, price: labour, discount: 0, custom: true }]));
       }
       setActiveJob({ job, purpose: jobLink.purpose });
     }, 0);
@@ -1299,11 +1344,13 @@ export default function SalesPage() {
                           ? <span className="badge badge-warning"><AlertTriangle size={12} />Due ₹{money(balance)}</span>
                           : <span className="badge badge-danger"><XCircle size={12} />Unpaid</span>}
                     </td>
-                    {/* View and Print are the everyday two. The rest, in words, are behind the "⋯" button,
-                        and one that cannot be used says why instead of only hinting on hover. */}
+                    {/* View, Print and WhatsApp are the everyday three. The rest, in words, are behind the
+                        "⋯" button, and one that cannot be used says why instead of only hinting on hover. */}
                     <td className="text-center"><div className="flex gap-1 items-center" style={{ justifyContent: 'flex-end' }}>
                       <button className="btn btn-ghost btn-sm" aria-label={`View ${invoice.id}`} title="View invoice" onClick={() => setViewingInvoice(invoice)}><Eye size={14} /></button>
                       <button className="btn btn-ghost btn-sm" aria-label={`Print ${invoice.id}`} title="Print invoice" onClick={() => window.open(`/sales/invoice/${encodeURIComponent(invoice.id)}`, '_blank')}><Printer size={14} /></button>
+                      <button className="btn btn-ghost btn-sm" aria-label={`Send ${invoice.id} on WhatsApp`} title={shareBlockedReason(invoice) || 'Send this bill on WhatsApp'}
+                        disabled={Boolean(shareBlockedReason(invoice))} onClick={() => setWhatsappInvoice(invoice)}><span className="whatsapp-green"><WhatsAppIcon size={15} /></span></button>
                       <RowMenu
                         label={`More for ${invoice.id}`}
                         items={[
@@ -1704,6 +1751,18 @@ export default function SalesPage() {
         </div>
       </form></div></div>}
 
+      {whatsappInvoice && activeCompany && (
+        <WhatsAppBillDialog
+          key={whatsappInvoice.id}
+          companyId={activeCompany.id}
+          shopName={activeCompany.name}
+          billId={whatsappInvoice.id}
+          customer={customers.find((c) => c.name === whatsappInvoice.customer)}
+          onSavePhone={(customerId, phone) => updateCustomer(customerId, { phone })}
+          onClose={() => setWhatsappInvoice(null)}
+        />
+      )}
+
       {viewingInvoice && <div className="modal-overlay"><div className="modal-box" style={{ maxWidth: '560px' }} role="dialog" aria-modal="true" aria-labelledby="view-invoice-title">
         <div className="modal-header"><h3 id="view-invoice-title" className="modal-title">{viewingInvoice.id}</h3><button type="button" className="btn btn-ghost btn-sm" aria-label="Close" onClick={() => setViewingInvoice(null)}>✕</button></div>
         <div className="modal-body flex flex-col gap-4">
@@ -1742,6 +1801,11 @@ export default function SalesPage() {
           {viewingInvoice.status !== CANCELLED_STATUS && (
             <button type="button" className="btn btn-secondary" onClick={() => openFixBill(viewingInvoice)}>
               <Undo2 size={14} /> {viewingInvoice.status === DRAFT_STATUS ? 'Discard draft' : 'Return or cancel'}
+            </button>
+          )}
+          {!shareBlockedReason(viewingInvoice) && (
+            <button type="button" className="btn btn-secondary" onClick={() => { const invoice = viewingInvoice; setViewingInvoice(null); setWhatsappInvoice(invoice); }}>
+              <span className="whatsapp-green"><WhatsAppIcon size={15} /></span> WhatsApp
             </button>
           )}
           <button type="button" className="btn btn-secondary" onClick={() => window.open(`/sales/invoice/${encodeURIComponent(viewingInvoice.id)}`, '_blank')}><Printer size={14} /> Print</button>
@@ -1887,18 +1951,23 @@ export default function SalesPage() {
               ? `${activeJob.job.job_no} · ${activeJob.job.machine || 'repair job'}: add any last parts and the labour, say whether it is paid, then press ${activeJob.job.invoice_id ? 'Confirm Invoice' : 'Create Invoice'} to bill the whole job.`
               : `${activeJob.job.job_no} · ${activeJob.job.machine || 'repair job'}: add the parts taken, then press ${activeJob.job.invoice_id ? 'Save & Keep as Draft' : 'Save as Draft'}. Nothing is billed until the job is finished.`
             : undefined}
-          setShowInvoiceModal={setShowInvoiceModal} setShowAddCustomer={setShowAddCustomer}
+          setShowInvoiceModal={setShowInvoiceModal}
+          setShowAddCustomer={(open) => { setNewCustomerGstin(''); setShowAddCustomer(open); }}
+          startNewCustomer={(gstin) => { setNewCustomerGstin(gstin); setShowAddCustomer(true); }}
           saveInvoice={saveInvoice} saveDraftInvoice={saveDraftInvoice}
           rememberPartName={rememberPartName}
+          quickAddPart={quickAddPart}
           tracksGstStatus={activeCompany?.gst_status_tracking !== false}
         />
       )}
 
       {showAddCustomer && (
         <AddCustomerModal
-          onClose={() => setShowAddCustomer(false)}
+          initialGstin={newCustomerGstin}
+          existingCustomers={customers}
+          onClose={() => { setShowAddCustomer(false); setNewCustomerGstin(''); }}
           onSave={createCustomer}
-          onCreated={(newCustomer) => { setCustomer(newCustomer.name); setShowAddCustomer(false); }}
+          onCreated={(newCustomer) => { setCustomer(newCustomer.name); setShowAddCustomer(false); setNewCustomerGstin(''); }}
         />
       )}
 

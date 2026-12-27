@@ -20,19 +20,21 @@
  * as a prop and the page owns them. The only state here is what belongs to the act of typing.
  */
 
-import { PLACE_OF_SUPPLY_OPTIONS } from '@/lib/gst-supply';
+import { GST_STATES, PLACE_OF_SUPPLY_OPTIONS, placeDiffersFromGstin } from '@/lib/gst-supply';
 import { INVOICE_NUMBER_MAX } from '@/lib/invoice-number';
 import GstinCheck from '@/components/GstinCheck';
-import { gstStatusWarning } from '@/lib/gstin';
-import { useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
+import { checkGstin, cleanGstin, gstStatusWarning } from '@/lib/gstin';
+import { useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import MoneyPicker from '@/components/money/MoneyPicker';
 import type { MoneyChoice } from '@/lib/money-book';
-import { Plus, Minus, X, AlertTriangle, Keyboard } from 'lucide-react';
+import { Plus, Minus, X, AlertTriangle, Keyboard, PackagePlus } from 'lucide-react';
 import { money, paise } from '@/lib/money';
 import { lineDiscountPercent, lineGross, lineNet, type Totals } from '@/lib/invoice-totals';
 import { addCustomLine, addPartToLines, lineWarnings, partsWithoutRate, type LastSold } from '@/lib/sale-entry';
 import { keepEnterInsideForm, SAVE_SHORTCUT_HINT } from '@/lib/form-keys';
 import PartPicker from '@/components/PartPicker';
+import QuickAddPart from '@/components/sales/QuickAddPart';
+import type { QuickPartInput } from '@/lib/quick-part';
 import {
   DRAFT_STATUS,
   type Customer,
@@ -83,6 +85,9 @@ export type InvoiceFormModalProps = {
   partOptions: PartOption[];
   /** Saves a customer's word for a part, offered after the part is found under it. */
   rememberPartName?: (part: PartOption, name: string) => Promise<void>;
+  /** Adds a part that is not in Stock yet and returns it, ready to go on the bill
+   *  (components/sales/QuickAddPart.tsx). Omitted hides "New part". */
+  quickAddPart?: (input: QuickPartInput) => Promise<PartOption>;
   /** Settings → Companies: whether customers' GST status is tracked, and so warned about. */
   tracksGstStatus?: boolean;
   customers: Customer[];
@@ -103,6 +108,8 @@ export type InvoiceFormModalProps = {
   lastSold: Map<string, LastSold>;
   setShowInvoiceModal: (open: boolean) => void;
   setShowAddCustomer: (open: boolean) => void;
+  /** Opens the new-customer form with this GST number, which fills in the rest from the GST records. */
+  startNewCustomer?: (gstin: string) => void;
   saveInvoice: (event: FormEvent) => void;
   saveDraftInvoice: () => void;
 };
@@ -124,10 +131,12 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
     editingInvoice, setEditingInvoice, editingDraft, invoiceError, savingInvoice, savingDraft,
     selectedCustomer, creditSaleNeedsCustomer, partOptions, customers, placeOfSupply, halfGstPercent, supplyKind, localTax,
     placeOfSupplyCode, setPlaceOfSupplyChoice, dispatch, setDispatch, notice,
-    lastSold, setShowInvoiceModal, setShowAddCustomer, saveInvoice, saveDraftInvoice, rememberPartName, tracksGstStatus = true,
+    lastSold, setShowInvoiceModal, setShowAddCustomer, startNewCustomer, saveInvoice, saveDraftInvoice, rememberPartName, quickAddPart, tracksGstStatus = true,
   } = props;
   // Settings → Companies can switch customers' GST status off; then there is nothing to warn about.
   const gstWarning = tracksGstStatus ? gstStatusWarning(selectedCustomer) : null;
+  // The customer's GSTIN state when the bill's place of supply is another state; '' otherwise.
+  const placeMismatch = placeDiffersFromGstin(placeOfSupplyCode, selectedCustomer?.gstin);
 
   const {
     grossSubtotal, itemDiscountTotal, subtotal, discountAmount,
@@ -157,7 +166,44 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
     setLastAdded(description);
   };
 
+  // A part not in Stock yet: what was typed in the search box while the "new part" dialog is open,
+  // null while it is closed. Saved, the part goes on the bill like any other part.
+  const [quickAdd, setQuickAdd] = useState<string | null>(null);
+  // A GST number typed on the bill: a saved customer with it is chosen; a new one opens the customer
+  // form, which fills in the name and address from the GST records (the owner, December 2026).
+  const [gstTyped, setGstTyped] = useState('');
+  const [gstNote, setGstNote] = useState('');
+  const typeGst = (value: string) => {
+    const typed = value.toUpperCase();
+    setGstTyped(typed);
+    setGstNote('');
+    const checked = checkGstin(typed);
+    if (checked.status !== 'ok') return;
+    const saved = customers.find((c) => cleanGstin(c.gstin) === checked.gstin);
+    setGstTyped('');
+    if (saved) {
+      setCustomer(saved.name);
+      setGstNote(`${checked.gstin} is ${saved.name}: filled in from your saved customer.`);
+    } else if (startNewCustomer) {
+      startNewCustomer(checked.gstin);
+    } else {
+      setShowAddCustomer(true);
+    }
+  };
+  const gstTypedCheck = checkGstin(gstTyped);
+  const pickerBox = useRef<HTMLDivElement>(null);
+  // Back to the search box once the dialog has gone, ready for the next part.
+  const backToPicker = () => window.setTimeout(() => pickerBox.current?.querySelector('input')?.focus(), 0);
+  const closeQuickAdd = () => { setQuickAdd(null); backToPicker(); };
+  const saveQuickPart = async (input: QuickPartInput) => {
+    if (!quickAddPart) return;
+    const part = await quickAddPart(input);
+    handlePick(part);
+    closeQuickAdd();
+  };
+
   return (
+    <>
     <div className="modal-overlay"><div className="modal-box" style={{ maxWidth: '920px' }} role="dialog" aria-modal="true" aria-labelledby="invoice-modal-title">
       <form onSubmit={saveInvoice} onKeyDown={(event) => keepEnterInsideForm(event, canSubmit)}>
         <div className="modal-header">
@@ -185,6 +231,10 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
                 <select className="form-input form-select" value={customer} onChange={(event) => setCustomer(event.target.value)}><option value="">Walk-in Sale (no customer)</option>{customers.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}</select>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowAddCustomer(true)}>+ New</button>
               </div>
+              <input className="form-input" style={{ marginTop: 6 }} aria-label="Customer GST number" autoComplete="off" maxLength={20}
+                placeholder="Or type the customer's GST number" value={gstTyped} onChange={(event) => typeGst(event.target.value)} />
+              {gstTypedCheck.status === 'wrong' && gstTypedCheck.gstin.length >= 15 && <span className="text-danger text-sm" role="alert">Wrong GSTIN. {gstTypedCheck.problem}</span>}
+              {gstNote && <span className="text-success text-sm" role="status">{gstNote}</span>}
               {/* Both of these are fields on the customer record itself — nothing is inferred. */}
               {selectedCustomer ? (
                 <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
@@ -225,24 +275,34 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
 
           <div className="table-wrap">
             <div className="tbl-toolbar" style={{ display: 'block' }}>
-              <div className="tbl-toolbar-title" style={{ marginBottom: '8px' }}>
-                <strong>Line items</strong>
-                <small>
-                  {selectedCustomer
-                    ? `Rates fill in from the catalogue — what ${selectedCustomer.name} paid last time is shown beside each part`
-                    : 'Rates fill in from the catalogue sale price'}
-                </small>
+              <div className="flex items-center gap-2" style={{ marginBottom: '8px', flexWrap: 'wrap' }}>
+                <div className="tbl-toolbar-title" style={{ flex: '1 1 260px' }}>
+                  <strong>Line items</strong>
+                  <small>
+                    {selectedCustomer
+                      ? `Rates fill in from the catalogue — what ${selectedCustomer.name} paid last time is shown beside each part`
+                      : 'Rates fill in from the catalogue sale price'}
+                  </small>
+                </div>
+                {quickAddPart && (
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={savingInvoice || savingDraft} onClick={() => setQuickAdd('')}>
+                    <PackagePlus size={14} aria-hidden="true" /> New part
+                  </button>
+                )}
               </div>
-              {partOptions.length > 0 ? (
-                <PartPicker
-                  parts={partOptions}
-                  onPick={handlePick}
-                  onCustom={handleCustom}
-                  onRememberName={rememberPartName}
-                  lastTraded={lastSold}
-                  disabled={savingInvoice || savingDraft}
-                  autoFocus
-                />
+              {partOptions.length > 0 || quickAddPart ? (
+                <div ref={pickerBox}>
+                  <PartPicker
+                    parts={partOptions}
+                    onPick={handlePick}
+                    onCustom={handleCustom}
+                    onCreate={quickAddPart ? setQuickAdd : undefined}
+                    onRememberName={rememberPartName}
+                    lastTraded={lastSold}
+                    disabled={savingInvoice || savingDraft}
+                    autoFocus
+                  />
+                </div>
               ) : (
                 <span className="text-muted text-sm">Add parts in Stock before creating an invoice.</span>
               )}
@@ -391,7 +451,9 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
                   {lines.length === 0 && (
                     <tr><td colSpan={7}><div className="empty-state" style={{ padding: '28px 20px' }}>
                       <p className="empty-state-title">{partOptions.length === 0 ? 'No parts to sell yet' : 'Nothing on this invoice yet'}</p>
-                      <p className="empty-state-desc">{partOptions.length === 0 ? 'Add parts in Stock before creating an invoice.' : 'Scan a barcode or type a part number in the box above, then press Enter.'}</p>
+                      <p className="empty-state-desc">{partOptions.length === 0
+                        ? (quickAddPart ? 'Press New part above to add the part you are selling.' : 'Add parts in Stock before creating an invoice.')
+                        : `Scan a barcode or type a part number in the box above, then press Enter.${quickAddPart ? ' Not in Stock yet? Press New part.' : ''}`}</p>
                     </div></td></tr>
                   )}
                 </tbody>
@@ -440,6 +502,22 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
                   and the dispatch details printed beside the bill number. Most counter sales
                   change none of them, so they wait here; a bill that already uses one opens with
                   them showing. */}
+              {/* A customer with a GSTIN from another state is normally billed IGST: say so, outside the
+                  fold below, when the place of supply is not their GSTIN's state. It can still be
+                  right (goods handed over at the counter), so it is a note with a fix, not a block. */}
+              {placeMismatch && (
+                <div className="alert alert-warning" role="status" data-testid="place-of-supply-warning">
+                  <div>
+                    <AlertTriangle size={13} aria-hidden="true" /> {selectedCustomer?.name}&apos;s GSTIN is from {GST_STATES[placeMismatch]} ({placeMismatch}),
+                    but the place of supply is {GST_STATES[placeOfSupplyCode]} ({placeOfSupplyCode}){supplyKind === 'intra' ? `, so this bill charges CGST + ${localTax} instead of IGST` : ''}.
+                    <div style={{ marginTop: 6 }}>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPlaceOfSupplyChoice(placeMismatch)}>
+                        Use {GST_STATES[placeMismatch]} ({placeMismatch})
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
               <details className="card bill-more" open={moreOpenAtStart || undefined}>
                 <summary>
                   More options
@@ -614,5 +692,17 @@ export default function InvoiceFormModal(props: InvoiceFormModalProps) {
         </div>
       </form>
     </div></div>
+    {/* Outside the bill's <form>, so its own Enter and Ctrl+Enter never reach the bill. */}
+    {quickAdd !== null && quickAddPart && (
+      <QuickAddPart
+        typed={quickAdd}
+        existing={partOptions}
+        known={partOptions.map((part) => ({ name: part.name, category: part.category, hsn_code: part.hsn }))}
+        categories={[...new Set(partOptions.map((part) => (part.category ?? '').trim()).filter(Boolean))].sort()}
+        onSave={saveQuickPart}
+        onClose={closeQuickAdd}
+      />
+    )}
+    </>
   );
 }
