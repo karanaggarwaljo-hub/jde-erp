@@ -1,57 +1,9 @@
 /**
- * Credit control: how much each customer may owe, whether a bill would take them past it, and a
- * payment reminder ready to send on WhatsApp. Pure.
- *
- * A credit limit of 0 or blank means no limit set — the default for every customer, so nothing
- * changes for anyone until the owner sets one.
+ * Payment reminders: a customer's phone number in the form WhatsApp wants, and a reminder of their
+ * open bills ready to send. Pure.
  */
 
-const num = (value: unknown): number => {
-  const parsed = Number(value ?? 0);
-  return Number.isFinite(parsed) ? parsed : 0;
-};
 const round2 = (value: number) => Math.round(value * 100) / 100;
-
-export type CreditState = {
-  limit: number | null;
-  balance: number;
-  /** Share of the limit in use, in percent. Null with no limit. */
-  usedPercent: number | null;
-  over: boolean;
-  /** How far over the limit, or 0. */
-  overBy: number;
-  /** Room left under the limit, or 0. */
-  room: number;
-};
-
-export function creditState(balance: number | string | null | undefined, limit: number | string | null | undefined): CreditState {
-  const owed = round2(num(balance));
-  const cap = num(limit) > 0 ? round2(num(limit)) : null;
-  if (cap === null) return { limit: null, balance: owed, usedPercent: null, over: false, overBy: 0, room: 0 };
-  return {
-    limit: cap,
-    balance: owed,
-    usedPercent: round2((owed / cap) * 100),
-    over: owed > cap,
-    overBy: round2(Math.max(0, owed - cap)),
-    room: round2(Math.max(0, cap - owed)),
-  };
-}
-
-export type BillCreditCheck = CreditState & {
-  /** What the customer will owe once this bill is saved. */
-  after: number;
-  /** True when this bill is what takes them over (or further over) the limit. */
-  blocksQuietSave: boolean;
-};
-
-/** A bill about to be saved: `balance` is what the customer owes now; `oldBillDue` is what an
- *  edited bill already had on their account (0 for a new bill); `newBillDue` what it will leave. */
-export function checkBillCredit(input: { balance: number | string; limit: number | string | null | undefined; oldBillDue: number; newBillDue: number }): BillCreditCheck {
-  const after = round2(num(input.balance) - num(input.oldBillDue) + num(input.newBillDue));
-  const state = creditState(after, input.limit);
-  return { ...state, after, blocksQuietSave: state.over && num(input.newBillDue) > num(input.oldBillDue) };
-}
 
 /** An Indian mobile number in the form WhatsApp wants (91 + 10 digits), or null when the number on
  *  file cannot be one. */

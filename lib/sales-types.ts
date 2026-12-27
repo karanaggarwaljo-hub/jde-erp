@@ -45,8 +45,6 @@ export type Customer = {
   shipping_address?: string | null;
   type: string;
   balance: number;
-  /** What this customer may owe at most; 0 or blank means no limit (lib/credit.ts). */
-  credit_limit?: number | string | null;
 };
 
 // gst_percent / gst_amount are on the invoice table but were never filled in by the atomic save,

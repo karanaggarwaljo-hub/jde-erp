@@ -1,39 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkBillCredit, creditState, reminderText, whatsappLink, whatsappNumber } from '../lib/credit';
-
-test('no limit set means no limit — nothing changes for anyone by default', () => {
-  const state = creditState(50000, 0);
-  assert.equal(state.limit, null);
-  assert.equal(state.over, false);
-  assert.equal(creditState(50000, null).over, false);
-});
-
-test('a limit: how much is used, how much room, and how far over', () => {
-  assert.deepEqual(creditState(15000, 20000), { limit: 20000, balance: 15000, usedPercent: 75, over: false, overBy: 0, room: 5000 });
-  const over = creditState(23500, 20000);
-  assert.equal(over.over, true);
-  assert.equal(over.overBy, 3500);
-  assert.equal(over.room, 0);
-});
-
-test('a new bill that takes the customer over their limit is flagged', () => {
-  const check = checkBillCredit({ balance: 15000, limit: 20000, oldBillDue: 0, newBillDue: 8000 });
-  assert.equal(check.after, 23000);
-  assert.equal(check.over, true);
-  assert.equal(check.overBy, 3000);
-  assert.equal(check.blocksQuietSave, true);
-});
-
-test('editing a bill counts only the change, and lowering what is owed never asks', () => {
-  // The edited bill already had ₹8,000 on the account; it now leaves ₹6,000.
-  const lowered = checkBillCredit({ balance: 23000, limit: 20000, oldBillDue: 8000, newBillDue: 6000 });
-  assert.equal(lowered.after, 21000);
-  assert.equal(lowered.over, true);
-  assert.equal(lowered.blocksQuietSave, false, 'it reduces what is owed');
-  const paid = checkBillCredit({ balance: 15000, limit: 20000, oldBillDue: 0, newBillDue: 0 });
-  assert.equal(paid.over, false);
-});
+import { reminderText, whatsappLink, whatsappNumber } from '../lib/credit';
 
 test('phone numbers become WhatsApp numbers, or nothing', () => {
   assert.equal(whatsappNumber('94173 92417'), '919417392417');
