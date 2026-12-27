@@ -4,6 +4,7 @@ import { FormEvent, useState } from 'react';
 import { MessageCircle } from 'lucide-react';
 import { buildWhatsAppUrl } from './CatalogBrowser';
 import { parseJsonOrThrow } from '@/lib/parseJsonOrThrow';
+import { checkRfqRequest } from '@/lib/catalog-rfq';
 
 type Props = {
   catalogProductId: string;
@@ -39,8 +40,11 @@ export default function RfqForm({ catalogProductId, partTitle, partNumber, conta
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setError('');
-    if (!form.customerName.trim() || !form.customerPhone.trim()) {
-      setError('Please enter your name and phone/WhatsApp number.');
+    // The same rules the server and the company website use (lib/catalog-rfq.ts), so the
+    // customer hears what is wrong before anything is sent.
+    const checked = checkRfqRequest({ catalogProductId, ...form, quantity: form.quantity.trim() });
+    if (!checked.ok) {
+      setError(checked.error);
       return;
     }
     setSubmitting(true);
@@ -91,24 +95,24 @@ export default function RfqForm({ catalogProductId, partTitle, partNumber, conta
         <div className="form-grid-2">
           <div className="form-group">
             <label className="form-label">Your Name *</label>
-            <input className="form-input" value={form.customerName} onChange={(e) => setForm({ ...form, customerName: e.target.value })} required />
+            <input className="form-input" value={form.customerName} onChange={(e) => setForm({ ...form, customerName: e.target.value })} required maxLength={80} autoComplete="name" />
           </div>
           <div className="form-group">
             <label className="form-label">Phone / WhatsApp Number *</label>
-            <input className="form-input" type="tel" value={form.customerPhone} onChange={(e) => setForm({ ...form, customerPhone: e.target.value })} required />
+            <input className="form-input" type="tel" inputMode="tel" autoComplete="tel" maxLength={20} placeholder="10-digit mobile number" value={form.customerPhone} onChange={(e) => setForm({ ...form, customerPhone: e.target.value })} required />
           </div>
           <div className="form-group">
             <label className="form-label">Quantity</label>
-            <input className="form-input" type="number" min="1" step="1" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
+            <input className="form-input" type="number" min="1" max="9999" step="1" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
           </div>
           <div className="form-group">
             <label className="form-label">Machine Model (optional)</label>
-            <input className="form-input" value={form.machineModel} onChange={(e) => setForm({ ...form, machineModel: e.target.value })} placeholder="e.g. JCB 3DX" />
+            <input className="form-input" maxLength={60} value={form.machineModel} onChange={(e) => setForm({ ...form, machineModel: e.target.value })} placeholder="e.g. JCB 3DX" />
           </div>
         </div>
         <div className="form-group">
           <label className="form-label">Message (optional)</label>
-          <textarea className="form-input" rows={3} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} placeholder="Anything else we should know?" />
+          <textarea className="form-input" rows={3} maxLength={500} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} placeholder="Anything else we should know?" />
         </div>
         <div>
           <button type="submit" className="btn btn-primary" disabled={submitting}>{submitting ? 'Sending…' : 'Send Request'}</button>
