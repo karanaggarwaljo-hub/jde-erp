@@ -192,6 +192,24 @@ export default function SiteVisitsPage() {
               <PageTable title="Blog posts" nameHeading="Post" lines={data.posts} shares />
               <PageTable title="Products" nameHeading="Part" lines={data.products} />
               <PageTable title="Other pages" nameHeading="Page" lines={data.pages} />
+              {data.taps?.length > 0 && (
+                <div className="table-wrap">
+                  <div className="tbl-toolbar"><strong>Contact taps by source</strong></div>
+                  <table className="erp-table">
+                    <thead><tr><th>Source</th><th className="text-right">WhatsApp taps</th><th className="text-right">Call taps</th></tr></thead>
+                    <tbody>
+                      {data.taps.map((entry) => (
+                        <tr key={entry.label}>
+                          <td>{entry.label}</td>
+                          <td className="text-right">{number(entry.whatsapp)}</td>
+                          <td className="text-right">{number(entry.call)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <p className="text-muted text-sm">Taps may include repeat attempts. See Quote Requests for saved enquiries. Older taps may have no source.</p>
+                </div>
+              )}
               {data.sources.length > 0 && (
                 <div className="table-wrap">
                   <div className="tbl-toolbar"><strong>Where visitors came from</strong></div>

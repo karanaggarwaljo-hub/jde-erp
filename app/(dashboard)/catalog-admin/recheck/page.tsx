@@ -1,5 +1,6 @@
 'use client';
 
+import { syncedPrice } from '@/lib/catalog-price';
 import Link from 'next/link';
 import { useState } from 'react';
 import { ArrowLeft, AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react';
@@ -34,7 +35,7 @@ export default function CatalogRecheckPage() {
     setBusyId(row.id);
     try {
       const liveAvailability = computeAvailabilityFromStock(product.current_stock);
-      await update(row.id, { price: product.sale_price || null, availability: liveAvailability });
+      await update(row.id, { price: syncedPrice(row.price, product.sale_price), availability: liveAvailability });
     } finally {
       setBusyId(null);
     }
@@ -97,7 +98,7 @@ export default function CatalogRecheckPage() {
                     </button>
                   ) : (
                     <button className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }} disabled={busyId === row.id} onClick={() => product && syncFromInventory(row, product)}>
-                      <RefreshCw size={14} /> {busyId === row.id ? 'Syncing…' : 'Sync from Stock'}
+                      <RefreshCw size={14} /> {busyId === row.id ? 'Syncing…' : row.price ? 'Sync price and stock' : 'Sync stock only'}
                     </button>
                   )}
                 </div>
