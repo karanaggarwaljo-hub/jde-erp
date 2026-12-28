@@ -20,7 +20,7 @@ export type SiteSource = (typeof SITE_SOURCES)[number];
 
 export const SOURCE_LABELS: Record<SiteSource, string> = {
   direct: 'Typed in, or opened from an app',
-  google: 'Google search',
+  google: 'Google',
   search: 'Other search engines',
   whatsapp: 'WhatsApp',
   social: 'Facebook, Instagram, YouTube and others',
@@ -63,14 +63,14 @@ export function sourceOf(referrer: unknown, siteHost = 'jd-enterprise.com'): Sit
   return 'other';
 }
 
-/** What the website sent, as a hit to count, or null if it is not one. Where it came from is kept
- *  for page views only; for a tap it is the page that matters. */
+/** What the website sent, as a hit to count, or null if it is not one. Accept only known channel names. Legacy taps have no attribution. */
 export function siteHitFromBody(value: unknown, siteHost?: string): SiteHit | null {
   const body = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const kind = SITE_KINDS.find((entry) => entry === body.kind);
   const path = normalizePath(body.path);
   if (!kind || !path) return null;
-  return { path, kind, source: kind === 'view' ? sourceOf(body.ref, siteHost) : '' };
+  const channel = SITE_SOURCES.find((source) => source === body.source);
+  return { path, kind, source: channel ?? (kind === 'view' ? sourceOf(body.ref, siteHost) : '') };
 }
 
 /** Today's date in India, "2026-11-21", so a day's counts run midnight to midnight there. */
@@ -87,6 +87,14 @@ export function periodStart(days: number, now: number = Date.now()): string {
  * Summing the counts for the screen
  * ------------------------------------------------------------------------------------------- */
 
+// The website attaches a fixed label to the existing quote message. This is a reporting
+// hint only, never an authenticated origin. Preserve ordinary messages and historical leads.
+export function quoteChannel(message: string | null): string {
+  const match = /^Quote requested on jd-enterprise\.com \[source:([a-z]+)\]$/.exec(message ?? '');
+  const source = SITE_SOURCES.find((s) => s === match?.[1]);
+  return source ? SOURCE_LABELS[source] : 'Unattributed';
+}
+
 export type VisitRow = { day: string; path: string; kind: string; source: string; count: number };
 export type Counts = Record<SiteKind, number>;
 export type PageLine = { path: string; title: string; counts: Counts };
@@ -96,6 +104,7 @@ export type VisitSummary = {
   posts: PageLine[];
   products: PageLine[];
   pages: PageLine[];
+  taps: Array<{ label: string; call: number; whatsapp: number }>;
   sources: Array<{ source: SiteSource; label: string; views: number }>;
 };
 
@@ -123,6 +132,7 @@ export function summarizeVisits(
   const totals = zero();
   const perDay = new Map<string, number>();
   const perPage = new Map<string, Counts>();
+  const taps = new Map<string, { label: string; call: number; whatsapp: number }>();
   const perSource = new Map<SiteSource, number>();
   for (const row of rows) {
     const kind = SITE_KINDS.find((entry) => entry === row.kind);
@@ -132,6 +142,13 @@ export function summarizeVisits(
     const page = perPage.get(row.path) ?? zero();
     page[kind] += count;
     perPage.set(row.path, page);
+    if (kind === 'call' || kind === 'whatsapp') {
+      const source = SITE_SOURCES.find((s) => s === row.source);
+      const label = source ? SOURCE_LABELS[source] : 'Unattributed';
+      const line = taps.get(label) ?? { label, call: 0, whatsapp: 0 };
+      line[kind] += count;
+      taps.set(label, line);
+    }
     if (kind === 'view') {
       perDay.set(row.day, (perDay.get(row.day) ?? 0) + count);
       const source = SITE_SOURCES.find((entry) => entry === row.source) ?? 'other';
@@ -161,6 +178,7 @@ export function summarizeVisits(
     posts: posts.sort(byInterest),
     products: products.sort(byInterest),
     pages: pages.sort(byInterest),
+    taps: [...taps.values()].sort((a, b) => b.call + b.whatsapp - a.call - a.whatsapp),
     sources: SITE_SOURCES
       .filter((source) => (perSource.get(source) ?? 0) > 0)
       .map((source) => ({ source, label: SOURCE_LABELS[source], views: perSource.get(source) ?? 0 }))

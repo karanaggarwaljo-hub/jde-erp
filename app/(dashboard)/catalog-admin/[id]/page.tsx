@@ -1,5 +1,7 @@
 'use client';
 
+import { publicPrice, syncedPrice } from '@/lib/catalog-price';
+import { websiteProductLink } from '@/lib/catalog-link';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ChangeEvent, useState } from 'react';
@@ -34,7 +36,7 @@ export default function CatalogAdminDetailPage() {
 
   const [form, setForm] = useState({
     title: '', part_number: '', oem_number: '', category: '', brand: '', compatibility: '',
-    price: '', availability: 'in_stock' as CatalogProduct['availability'], description: '',
+    showPrice: false, price: '', availability: 'in_stock' as CatalogProduct['availability'], description: '',
   });
   const [savingFields, setSavingFields] = useState(false);
   const [fieldsSaved, setFieldsSaved] = useState(false);
@@ -71,7 +73,7 @@ export default function CatalogAdminDetailPage() {
     setForm({
       title: row.title || '', part_number: row.part_number || '', oem_number: row.oem_number || '',
       category: row.category || '', brand: row.brand || '', compatibility: row.compatibility || '',
-      price: row.price != null ? String(row.price) : '', availability: row.availability || 'in_stock',
+      showPrice: publicPrice(row.price) !== null, price: String(publicPrice(row.price) ?? ''), availability: row.availability || 'in_stock',
       description: row.description || '',
     });
     setReferenceQuery(row.reference_query || [row.title, row.brand, row.part_number, row.oem_number].filter(Boolean).join(' '));
@@ -106,18 +108,22 @@ export default function CatalogAdminDetailPage() {
 
   const status = catalogDisplayStatus(row);
   const missing = missingRequiredFields(row);
-  const publishReady = canPublish(row);
+  const price = form.showPrice ? publicPrice(form.price) : null;
+  const invalidPrice = form.showPrice && price === null;
+  const priceChanged = invalidPrice || price !== publicPrice(row.price);
+  const publishReady = canPublish(row) && !priceChanged && !savingFields;
   const drift = checkInventoryDrift(row, product);
   const driftBlocksPublish = drift.productMissing || Boolean(drift.priceDrift) || Boolean(drift.availabilityDrift);
 
   const saveFields = async () => {
+    if (invalidPrice) return;
     setSavingFields(true);
     setFieldsSaved(false);
     try {
       await update(row.id, {
         title: form.title, part_number: form.part_number, oem_number: form.oem_number,
         category: form.category, brand: form.brand, compatibility: form.compatibility,
-        price: form.price.trim() ? Number(form.price) : null, availability: form.availability,
+        price, availability: form.availability,
         description: form.description,
       });
       setFieldsSaved(true);
@@ -296,8 +302,8 @@ export default function CatalogAdminDetailPage() {
   const syncFromInventory = async () => {
     if (!product) return;
     const liveAvailability = computeAvailabilityFromStock(product.current_stock);
-    const price = product.sale_price || null;
-    setForm((f) => ({ ...f, price: price != null ? String(price) : '', availability: liveAvailability }));
+    const price = syncedPrice(row.price, product.sale_price);
+    setForm((f) => ({ ...f, showPrice: price !== null, price: price != null ? String(price) : '', availability: liveAvailability }));
     await update(row.id, { price, availability: liveAvailability });
   };
 
@@ -399,8 +405,26 @@ export default function CatalogAdminDetailPage() {
               <input className="form-input" value={form.compatibility} onChange={(e) => setForm({ ...form, compatibility: e.target.value })} />
             </div>
             <div className="form-group">
-              <label className="form-label">Selling Price (₹, blank = Request Quote)</label>
-              <input className="form-input" type="number" min="0" step="0.01" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
+              <label className="form-label">
+                <input type="checkbox" checked={form.showPrice} disabled={savingFields}
+                  onChange={(e) => { setFieldsSaved(false); setForm({ ...form, showPrice: e.target.checked }); }} />
+                {' '}Show price on website
+              </label>
+              {form.showPrice ? (
+                <>
+                  <input className="form-input" aria-label="Public price in rupees" type="number" min="0.01" step="0.01"
+                    value={form.price} disabled={savingFields} aria-invalid={invalidPrice}
+                    onChange={(e) => { setFieldsSaved(false); setForm({ ...form, price: e.target.value }); }} />
+                  {publicPrice(product?.sale_price) && (
+                    <button type="button" className="btn btn-secondary btn-sm" disabled={savingFields}
+                      onClick={() => { setFieldsSaved(false); setForm({ ...form, price: String(product?.sale_price) }); }}>
+                      Use selling price ₹{Number(product?.sale_price).toLocaleString('en-IN')}
+                    </button>
+                  )}
+                  {invalidPrice && <span role="alert">Enter a positive price with up to two decimal places.</span>}
+                </>
+              ) : <small>Customers will see “Request a quote”. Stock updates keep the price hidden.</small>}
+              {priceChanged && <small role="status">Save details to apply this price choice.</small>}
             </div>
             <div className="form-group">
               <label className="form-label">Availability</label>
@@ -414,7 +438,7 @@ export default function CatalogAdminDetailPage() {
             <textarea className="form-input" rows={4} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
           <div>
-            <button className="btn btn-primary" disabled={savingFields} onClick={saveFields}>
+            <button className="btn btn-primary" disabled={savingFields || invalidPrice} onClick={saveFields}>
               {savingFields ? 'Saving…' : row.publication_status === 'published' ? 'Save and update website' : 'Save Details'}
             </button>
             {fieldsSaved && (
@@ -596,7 +620,7 @@ export default function CatalogAdminDetailPage() {
                   {drift.availabilityDrift && <li>Stock now shows {AVAILABILITY_LABEL[drift.availabilityDrift.inventory]} (this listing shows {AVAILABILITY_LABEL[drift.availabilityDrift.catalog]})</li>}
                 </ul>
               </div>
-              <button className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }} onClick={syncFromInventory}><RefreshCw size={14} /> Sync from Stock</button>
+              <button className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }} disabled={priceChanged || savingFields} onClick={syncFromInventory}><RefreshCw size={14} /> {row.price ? 'Sync price and stock' : 'Sync stock only'}</button>
             </div>
           )}
 
@@ -622,11 +646,11 @@ export default function CatalogAdminDetailPage() {
               <button className="btn btn-ghost" disabled={publishBusy} onClick={archive}>Archive</button>
             )}
             {row.publication_status === 'published' && (
-              <Link href={`/catalog/${row.id}`} target="_blank" className="btn btn-ghost"><ExternalLink size={14} /> View Live</Link>
+              <Link href={websiteProductLink(row)} target="_blank" rel="noopener" className="btn btn-ghost"><ExternalLink size={14} /> View Live</Link>
             )}
           </div>
           {!publishReady && row.publication_status !== 'published' && (
-            <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Publish is disabled until all required fields and the image are ready (see checklist above).</p>
+            <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{priceChanged ? 'Save the website price choice before publishing.' : 'Complete all required fields and the image before publishing.'}</p>
           )}
         </div>
       </div>

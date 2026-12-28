@@ -1,5 +1,7 @@
 'use client';
 
+import { useState } from 'react';
+import { quoteChannel } from '@/lib/site-visits';
 import Link from 'next/link';
 import { ArrowLeft, Inbox } from 'lucide-react';
 import { useCompanyTable } from '@/lib/useCompanyTable';
@@ -27,7 +29,13 @@ const STATUS_OPTIONS: Array<{ value: Lead['status']; label: string }> = [
 export default function CatalogLeadsPage() {
   const { rows: leads, loading, update } = useCompanyTable<Lead>('catalog_leads');
 
-  const sortedLeads = [...leads].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+  const [source, setSource] = useState('');
+  const counts = new Map<string, number>();
+  for (const lead of leads) {
+    const label = quoteChannel(lead.message);
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  const sortedLeads = leads.filter((lead) => !source || quoteChannel(lead.message) === source).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
 
   return (
     <div>
@@ -41,7 +49,12 @@ export default function CatalogLeadsPage() {
 
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title">Requests</h3>
+          <h3 className="card-title">Requests ({sortedLeads.length})</h3>
+          <select aria-label="Filter quote requests by source" className="form-input form-select" style={{ width: 'auto', maxWidth: '60%' }}
+            value={source} onChange={(e) => setSource(e.target.value)}>
+            <option value="">All sources ({leads.length})</option>
+            {[...counts].map(([label, count]) => <option key={label} value={label}>{label} ({count})</option>)}
+          </select>
         </div>
         <div className="table-wrap">
           <table className="erp-table">
@@ -52,6 +65,7 @@ export default function CatalogLeadsPage() {
                 <th>Part</th>
                 <th className="text-center">Qty</th>
                 <th>Machine Model</th>
+                <th>Source</th>
                 <th>Message</th>
                 <th className="text-center">Status</th>
               </tr>
@@ -70,7 +84,8 @@ export default function CatalogLeadsPage() {
                   </td>
                   <td className="text-center">{lead.quantity ?? '-'}</td>
                   <td>{lead.machine_model || '-'}</td>
-                  <td style={{ maxWidth: '260px', whiteSpace: 'pre-wrap' }}>{lead.message || '-'}</td>
+                  <td>{quoteChannel(lead.message)}</td>
+                  <td style={{ maxWidth: '260px', whiteSpace: 'pre-wrap' }}>{quoteChannel(lead.message) === 'Unattributed' ? lead.message || '-' : 'Website quote'}</td>
                   <td className="text-center">
                     <select
                       className="form-input form-select"
@@ -84,7 +99,7 @@ export default function CatalogLeadsPage() {
               ))}
               {sortedLeads.length === 0 && (
                 <tr>
-                  <td colSpan={7}>
+                  <td colSpan={8}>
                     <div className="empty-state">
                       <Inbox size={24} />
                       <p className="empty-state-title">{loading ? 'Loading quote requests…' : 'No quote requests yet'}</p>

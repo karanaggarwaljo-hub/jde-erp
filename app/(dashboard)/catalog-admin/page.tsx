@@ -1,5 +1,7 @@
 'use client';
 
+import { publicPrice } from '@/lib/catalog-price';
+import { websiteProductLink } from '@/lib/catalog-link';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -48,6 +50,7 @@ export default function CatalogAdminPage() {
   const router = useRouter();
   const { rows: products, loading: productsLoading } = useCompanyTable<Product>('products');
   const { rows: catalogRows, loading: catalogLoading, create, remove } = useCompanyTable<CatalogProduct>('catalog_products');
+  const [priceFilter, setPriceFilter] = useState('all');
   const [search, setSearch] = useState('');
   // Null until the owner picks a tab; until then the screen opens on the first list with anything in it.
   const [chosenTab, setChosenTab] = useState<CatalogTab | null>(null);
@@ -55,8 +58,9 @@ export default function CatalogAdminPage() {
   const [error, setError] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const copyLiveLink = async (id: string) => {
-    const url = `${window.location.origin}/catalog/${id}`;
+  const copyLiveLink = async (row: CatalogProduct, source?: 'whatsapp') => {
+    const id = row.id + (source ?? '');
+    const url = websiteProductLink(row, source);
     try {
       await navigator.clipboard.writeText(url);
       setCopiedId(id);
@@ -80,7 +84,8 @@ export default function CatalogAdminPage() {
     : firstUsefulTab({ live: everything.live.length, 'not-live': everything.notLive.length, 'not-added': everything.notAdded.length }));
   // Counts follow the search, so the number on a tab is always how many rows clicking it shows.
   const counts: Record<CatalogTab, number> = { live: shown.live.length, 'not-live': shown.notLive.length, 'not-added': shown.notAdded.length };
-  const catalogList = tab === 'live' ? shown.live : shown.notLive;
+  const catalogList = (tab === 'live' ? shown.live : shown.notLive).filter((row) =>
+    priceFilter === 'all' || (priceFilter === 'priced') === (publicPrice(row.price) !== null));
 
   const addToCatalog = async (product: Product) => {
     setError('');
@@ -94,7 +99,7 @@ export default function CatalogAdminPage() {
         category: product.category,
         brand: product.brand,
         compatibility: product.compatibility,
-        price: product.sale_price || null,
+        price: null, // New listings start on request until a price is approved.
         availability: computeAvailabilityFromStock(product.current_stock),
       });
       router.push(`/catalog-admin/${created.id}`);
@@ -106,7 +111,7 @@ export default function CatalogAdminPage() {
   };
 
   const emptyText = (): { title: string; desc: string } => {
-    if (search.trim()) return { title: 'Nothing matches your search', desc: 'Try another word, or check the other tabs.' };
+    if (search.trim() || (tab !== 'not-added' && priceFilter !== 'all')) return { title: 'Nothing matches your search', desc: 'Try another word or change the price filter.' };
     if (tab === 'live') return { title: catalogLoading ? 'Loading catalog…' : 'Nothing is live on your website yet', desc: 'Publish a draft from the Not live tab to put it on the website.' };
     if (tab === 'not-live') return { title: catalogLoading ? 'Loading catalog…' : 'Every catalog entry is live', desc: 'Nothing is waiting to be finished.' };
     return { title: productsLoading ? 'Loading parts…' : 'Nothing left to add', desc: productsLoading ? '' : 'Every part in Stock already has a catalog entry.' };
@@ -148,6 +153,14 @@ export default function CatalogAdminPage() {
             </button>
           ))}
         </div>
+        {tab !== 'not-added' && (
+          <select className="form-input form-select" aria-label="Filter by website price" style={{ width: 'auto' }}
+            value={priceFilter} onChange={(e) => setPriceFilter(e.target.value)}>
+            <option value="all">All prices</option>
+            <option value="quoted">Quote only</option>
+            <option value="priced">With price</option>
+          </select>
+        )}
         <div className="search-bar" style={{ minWidth: '260px' }}>
           <Search className="search-bar-icon" size={16} />
           <input type="text" placeholder={TAB_TEXT[tab].search} value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -170,12 +183,14 @@ export default function CatalogAdminPage() {
                   <th>Product</th>
                   <th>Part Number</th>
                   <th>Category</th>
+                  <th>Website price</th>
                   <th className="text-center">Status</th>
                   <th className="text-center">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {catalogList.map((row) => {
+                  const price = publicPrice(row.price);
                   const status = catalogDisplayStatus(row);
                   return (
                     <tr key={row.id}>
@@ -184,6 +199,7 @@ export default function CatalogAdminPage() {
                       </td>
                       <td><span style={{ fontFamily: 'monospace' }}>{row.part_number || '-'}</span></td>
                       <td>{row.category ? <span className="badge badge-info">{row.category}</span> : '-'}</td>
+                      <td><Link href={`/catalog-admin/${row.id}`}>{price ? '₹' + price.toLocaleString('en-IN') : 'Quote only'}</Link></td>
                       <td className="text-center"><span className={`badge ${status.cls}`}>{status.label}</span></td>
                       <td className="text-center">
                         <div className="flex gap-1 justify-center">
@@ -193,11 +209,14 @@ export default function CatalogAdminPage() {
                           </Link>
                           {row.publication_status === 'published' && (
                             <>
-                              <Link href={`/catalog/${row.id}`} target="_blank" className="btn btn-ghost btn-sm" title="Open the live website page">
+                              <Link href={websiteProductLink(row)} target="_blank" rel="noopener" className="btn btn-ghost btn-sm" title="Open the live website page">
                                 <ExternalLink size={14} /> View Live
                               </Link>
-                              <button className="btn btn-ghost btn-sm" title="Copy the website link" onClick={() => copyLiveLink(row.id)}>
+                              <button className="btn btn-ghost btn-sm" title="Copy the website link" aria-label="Copy website link" onClick={() => copyLiveLink(row)}>
                                 {copiedId === row.id ? <Check size={14} /> : <Copy size={14} />}
+                              </button>
+                              <button className="btn btn-ghost btn-sm" title="Copy website link tagged for WhatsApp" onClick={() => copyLiveLink(row, 'whatsapp')}>
+                                {copiedId === row.id + 'whatsapp' ? 'Copied' : 'Copy WhatsApp link'}
                               </button>
                             </>
                           )}
@@ -211,7 +230,7 @@ export default function CatalogAdminPage() {
                 })}
                 {catalogList.length === 0 && (
                   <tr>
-                    <td colSpan={5}>
+                    <td colSpan={6}>
                       <div className="empty-state">
                         <Globe size={24} />
                         <p className="empty-state-title">{emptyText().title}</p>
