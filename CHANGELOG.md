@@ -2,6 +2,21 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2026-12-30 — Security: tighter checks after a full security check
+
+You asked for a full security check of the ERP, and then to fix what it found.
+
+- **Owner-only screens are checked twice.** Settings, staff, companies and backups are checked when the
+  address is opened, and again by the page behind it.
+- **The software the ERP is built on is up to date** (Next.js 16.5.3), with the photo and other
+  packages the live ERP uses. None of them has a known problem now.
+- **Photos are only taken from the ERP's own storage.**
+- **The old shop's tables from July are closed to the public.** Nothing in them was deleted, and
+  nothing uses them.
+- **The website's search and visit counts have a limit**, so nobody can fill the ERP with junk.
+
+Nothing changes in how you work.
+
 ## 2026-12-25 — Bills: only the PDF goes to WhatsApp
 
 You said you do not want the message, only the PDF.

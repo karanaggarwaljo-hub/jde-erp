@@ -57,7 +57,7 @@ function supaTable(table: TableName): string {
 }
 
 export function isKnownTable(name: string): name is TableName {
-  return name in TABLES;
+  return Object.hasOwn(TABLES, name);
 }
 
 export function isCompanyScoped(table: TableName): boolean {
@@ -1052,6 +1052,17 @@ export async function countRecentCatalogLeads(customerPhone: string, now: number
   return { samePhoneLastHour: phone.count ?? 0, allLastTenMinutes: all.count ?? 0 };
 }
 
+/** Server-only: how many catalogue events were noted in the last hour, for the limit in
+ *  lib/catalog-event.ts. A count only. */
+export async function countRecentCatalogEvents(now: number = Date.now()): Promise<number> {
+  const companyId = await getStorefrontCompanyId();
+  if (!companyId) return 0;
+  const { count, error } = await getClient().from(supaTable('catalog_events')).select('id', { count: 'exact', head: true })
+    .eq('company_id', companyId).gte('created_at', new Date(now - 60 * 60 * 1000).toISOString());
+  if (error) throw error;
+  return count ?? 0;
+}
+
 export type CatalogEventInput = {
   eventType: 'search' | 'view';
   catalogProductId?: string | null;
@@ -1080,11 +1091,19 @@ export async function logCatalogEvent(input: CatalogEventInput): Promise<void> {
  * Website visits (lib/site-visits.ts, scripts/site-visits.sql)
  * ------------------------------------------------------------------------------------------- */
 
+/** The most different rows of visit counts kept for one day; the busiest real day so far had 29. */
+const SITE_ROWS_PER_DAY = 2000;
+
 /** Server-only: adds one to a page's count for the day, for the storefront company, the one the
  *  website shows. Like logCatalogEvent, the company is never taken from the request. */
 export async function recordSiteHit(hit: SiteHit, day: string): Promise<void> {
   const companyId = await getStorefrontCompanyId();
   if (!companyId) return;
+  // Each page, kind and source is one row a day, so a real day is a few hundred rows at most. Past
+  // that it is somebody making up addresses, and the counting stops until tomorrow.
+  const { count, error: countError } = await getClient().from('jde_site_visits').select('path', { count: 'exact', head: true }).eq('company_id', companyId).eq('day', day);
+  if (countError) throw countError;
+  if ((count ?? 0) >= SITE_ROWS_PER_DAY) return;
   const { error } = await getClient().rpc('jde_site_hit', { p_company: companyId, p_day: day, p_path: hit.path, p_kind: hit.kind, p_source: hit.source });
   if (error) throw error;
 }

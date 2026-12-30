@@ -1,5 +1,6 @@
 import { dbErrorMessage, getRow, isCompanyScoped, isKnownTable, updateRow, deleteRow, deleteCompany, retireChequesFor } from '@/lib/db';
-import { requireOwnCompanyRow } from '@/lib/auth/dal';
+import { ownerAccess, requireOwnCompanyRow } from '@/lib/auth/dal';
+import { TABLES } from '@/lib/db/schema';
 import { refuseGenericWrite, withoutProtectedColumns } from '@/lib/generic-write-guard';
 import { resolveRequestCompanyId } from '@/lib/company-context';
 import { describeRow, pick, recordAudit } from '@/lib/audit-log';
@@ -10,6 +11,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ta
   const { table, id } = await params;
   if (!isKnownTable(table)) {
     return Response.json({ error: `Unknown table: ${table}` }, { status: 404 });
+  }
+  if (TABLES[table].ownerOnly) {
+    const owner = await ownerAccess();
+    if (!owner.ok) return Response.json({ error: owner.error }, { status: owner.status });
   }
   const refusal = refuseGenericWrite(table, 'edit');
   if (refusal) return refusal;
@@ -49,6 +54,10 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   const { table, id } = await params;
   if (!isKnownTable(table)) {
     return Response.json({ error: `Unknown table: ${table}` }, { status: 404 });
+  }
+  if (TABLES[table].ownerOnly) {
+    const owner = await ownerAccess();
+    if (!owner.ok) return Response.json({ error: owner.error }, { status: owner.status });
   }
   const refusal = refuseGenericWrite(table, 'delete');
   if (refusal) return refusal;

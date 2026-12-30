@@ -42,6 +42,16 @@ export type CompanyAccessResult =
   | { ok: true; user: CurrentUser }
   | { ok: false; status: 401 | 403; error: string };
 
+/** Owner only, for an API route: the same question requireOwner asks, answered as JSON instead of a
+ *  redirect. proxy.ts asks it too, by address; a route that only the owner may use asks again here,
+ *  so that no single check is the only one. */
+export async function ownerAccess(): Promise<CompanyAccessResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, status: 401, error: 'Authentication required.' };
+  if (user.role !== 'owner') return { ok: false, status: 403, error: 'Only the owner can do this.' };
+  return { ok: true, user };
+}
+
 /**
  * Whether the current logged-in user may act on the given company's data.
  *

@@ -1,6 +1,8 @@
 import { GoogleGenAI, createPartFromBase64, createUserContent } from '@google/genai';
 import { aiFailureResponse, friendlyAiErrorMessage } from '@/lib/ai/friendly-error';
 import { updateRow, uploadProductPhoto } from '@/lib/db';
+import { requireOwnCompanyRow } from '@/lib/auth/dal';
+import { isPublicWebAddress } from '@/lib/public-address';
 
 export const dynamic = 'force-dynamic';
 // Fetching a reference image, calling Gemini, and writing the result to Supabase can together
@@ -28,6 +30,7 @@ function referenceImageFromPayload(value: unknown): { base64: string; mimeType: 
  *  closed if this cannot be fetched instead of silently switching to text-only generation. */
 async function fetchReferenceImageAsBase64(url: string): Promise<{ base64: string; mimeType: string } | null> {
   try {
+    if (!isPublicWebAddress(url)) return null;
     const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
     if (!res.ok) return null;
     const contentType = res.headers.get('content-type') || '';
@@ -60,6 +63,9 @@ export async function POST(request: Request) {
   if (typeof prompt !== 'string' || !prompt.trim()) {
     return Response.json({ error: 'prompt is required' }, { status: 400 });
   }
+  // The listing has to be the caller's own company's: listing ids are public on the website.
+  const access = await requireOwnCompanyRow('catalog_products', catalogId);
+  if (!access.ok) return Response.json({ error: access.error }, { status: access.status });
 
   try {
     const ai = new GoogleGenAI({ apiKey });
