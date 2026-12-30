@@ -7,8 +7,11 @@ import { getUserRecord } from '@/lib/db';
 // the Node.js runtime in this version (not edge, and cannot be configured to be) — which is
 // what makes it safe to do a real getUser() round trip and a real jde_users lookup here, for
 // every request, instead of only a cheap/optimistic cookie-presence check.
+//
+// The first entry leaves out pictures, styles and scripts by their ending. The second brings every
+// API address back in whatever it ends with: an API address is never a file.
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|map)$).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|map)$).*)', '/api/:path*'],
 };
 
 
@@ -62,7 +65,17 @@ export function isServiceAuthenticatedPath(pathname: string): boolean {
 // /api/backup covers listing, creating and downloading snapshots. The Settings screen it is
 // reached from was already owner-only, but the routes behind it were not, so any active staff
 // login could pull a JSON copy of every company's data straight from the API.
-function isOwnerOnlyPath(pathname: string): boolean {
+//
+// Compared after decoding, because the router decodes an address before choosing the route: the
+// check has to look at the same address the route will. One that cannot be decoded is refused.
+// The routes behind these addresses ask again themselves (ownerAccess in lib/auth/dal.ts).
+export function isOwnerOnlyPath(rawPathname: string): boolean {
+  let pathname: string;
+  try {
+    pathname = decodeURIComponent(rawPathname);
+  } catch {
+    return true;
+  }
   if (pathname === '/api/companies/active') return false;
   if (pathname.startsWith('/api/companies/')) return true;
   // The Log Book records what every member of staff did; Google Drive holds the owner's own Google key.

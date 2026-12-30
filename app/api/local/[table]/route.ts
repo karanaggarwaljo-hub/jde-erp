@@ -1,6 +1,6 @@
 import { dbErrorMessage, insertRows, isCompanyScoped, isKnownTable, listRows, insertRow, openImportLayers } from '@/lib/db';
 import { resolveRequestCompanyId } from '@/lib/company-context';
-import { checkCompanyAccess, getCurrentUser } from '@/lib/auth/dal';
+import { checkCompanyAccess, getCurrentUser, ownerAccess } from '@/lib/auth/dal';
 import { refuseGenericWrite, withOpeningBalance } from '@/lib/generic-write-guard';
 import { describeRow, recordAudit } from '@/lib/audit-log';
 import { describeCodeClashes, findCodeClashes } from '@/lib/import-part-codes';
@@ -19,6 +19,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ tabl
   const { table } = await params;
   if (!isKnownTable(table)) {
     return Response.json({ error: `Unknown table: ${table}` }, { status: 404 });
+  }
+  if (TABLES[table].ownerOnly) {
+    const owner = await ownerAccess();
+    if (!owner.ok) return Response.json({ error: owner.error }, { status: owner.status });
   }
   const companyId = new URL(request.url).searchParams.get('company_id') ?? undefined;
   // Company-scoped tables must be scoped: an omitted company_id used to fall through to
@@ -42,6 +46,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ tab
   const { table } = await params;
   if (!isKnownTable(table)) {
     return Response.json({ error: `Unknown table: ${table}` }, { status: 404 });
+  }
+  if (TABLES[table].ownerOnly) {
+    const owner = await ownerAccess();
+    if (!owner.ok) return Response.json({ error: owner.error }, { status: owner.status });
   }
   // Only master data may be created here. Everything a sale, purchase, payment or return
   // produces is written by its own route, in one transaction with the stock and balance changes

@@ -18,10 +18,13 @@ export type TableSchema = {
    * copy — master data, not events that already happened.
    */
   writable?: boolean;
+  /** Only the owner may read or change these through /api/local/[table]: who works here and what
+   *  they may do, and the companies themselves. */
+  ownerOnly?: boolean;
 };
 
 export const TABLES: Record<string, TableSchema> = {
-  companies: { primaryKey: 'id', writable: true },
+  companies: { primaryKey: 'id', writable: true, ownerOnly: true },
   products: { primaryKey: 'id', companyScoped: true, writable: true },
   customers: { primaryKey: 'id', companyScoped: true, writable: true },
   suppliers: { primaryKey: 'id', companyScoped: true, writable: true },
@@ -32,7 +35,7 @@ export const TABLES: Record<string, TableSchema> = {
   invoice_items: { primaryKey: 'id', companyScoped: true },
   po_items: { primaryKey: 'id', companyScoped: true },
   expenses: { primaryKey: 'id', companyScoped: true },
-  users: { primaryKey: 'email', companyScoped: true, writable: true },
+  users: { primaryKey: 'email', companyScoped: true, writable: true, ownerOnly: true },
   stock_layers: { primaryKey: 'id', companyScoped: true },
   stock_consumptions: { primaryKey: 'id', companyScoped: true },
   catalog_products: { primaryKey: 'id', companyScoped: true, writable: true },

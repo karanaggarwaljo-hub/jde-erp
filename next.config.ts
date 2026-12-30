@@ -1,5 +1,10 @@
 import type { NextConfig } from "next";
 
+// The one place this ERP keeps its photos: its own Supabase project, not any project on supabase.co.
+const PHOTO_HOST = process.env.NEXT_PUBLIC_SUPABASE_URL
+  ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname
+  : 'jjvoccqrsmsrrcqfxdjc.supabase.co';
+
 const nextConfig: NextConfig = {
   // Produces .next/standalone: a minimal self-contained server bundle (no need to
   // ship the full node_modules tree) used when packaging the Electron desktop app.
@@ -20,7 +25,7 @@ const nextConfig: NextConfig = {
     // Public catalog product photos live in Supabase Storage (jde-catalog-images bucket),
     // served from the project's own *.supabase.co domain — needed for next/image on /catalog.
     remotePatterns: [
-      { protocol: 'https', hostname: '**.supabase.co', pathname: '/storage/v1/object/public/**' },
+      { protocol: 'https', hostname: PHOTO_HOST, pathname: '/storage/v1/object/public/**' },
     ],
   },
   // The live site sent nothing but the HSTS header Vercel adds itself, which left the whole ERP

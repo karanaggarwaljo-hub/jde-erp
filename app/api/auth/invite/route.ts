@@ -1,12 +1,14 @@
 import { inviteStaffUser, insertRow, dbErrorMessage } from '@/lib/db';
 import { resolveRequestCompanyId } from '@/lib/company-context';
 import { isRole } from '@/lib/authTypes';
+import { ownerAccess } from '@/lib/auth/dal';
 import { ALL_COMPANIES, recordAudit } from '@/lib/audit-log';
 import { resolveSiteOrigin } from '@/lib/supabase/server';
 
-/** Owner-only — enforced centrally by proxy.ts (see its OWNER_ONLY_PREFIXES), not re-checked
- *  here, so this stays a thin wrapper around the two things a real invite actually needs. */
+/** Owner-only: checked by proxy.ts and again here, because an invite is a login to the ERP. */
 export async function POST(request: Request) {
+  const owner = await ownerAccess();
+  if (!owner.ok) return Response.json({ error: owner.error }, { status: owner.status });
   const { email, name, role } = await request.json();
   if (typeof email !== 'string' || !email || typeof name !== 'string' || !name || typeof role !== 'string' || !isRole(role) || role === 'owner') {
     return Response.json({ error: 'A name, email, and valid role are required.' }, { status: 400 });

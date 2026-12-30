@@ -1,5 +1,6 @@
 import { getBackupDownloadUrl, isValidBackupFilename } from '@/lib/db/backup';
 import { dbErrorMessage } from '@/lib/db';
+import { ownerAccess } from '@/lib/auth/dal';
 import { ALL_COMPANIES, recordAudit } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
@@ -12,6 +13,8 @@ export const dynamic = 'force-dynamic';
  *  /api/backup; the signed URL is minted per click rather than handed out with the list, so a
  *  URL only ever exists for a file someone actually asked for. */
 export async function GET(_request: Request, { params }: { params: Promise<{ filename: string }> }) {
+  const owner = await ownerAccess();
+  if (!owner.ok) return Response.json({ error: owner.error }, { status: owner.status });
   const { filename } = await params;
   const decoded = decodeURIComponent(filename);
   if (!isValidBackupFilename(decoded)) {

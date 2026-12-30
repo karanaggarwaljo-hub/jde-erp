@@ -1,5 +1,6 @@
 import { listBackups, backupDatabase } from '@/lib/db/backup';
 import { dbErrorMessage } from '@/lib/db';
+import { ownerAccess } from '@/lib/auth/dal';
 import { ALL_COMPANIES, recordAudit } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
@@ -7,10 +8,12 @@ export const dynamic = 'force-dynamic';
 // a minute, but not inside the 10s default.
 export const maxDuration = 60;
 
-// Owner-only, enforced in proxy.ts — a snapshot is every row of every company's data, so this is
-// not something any active staff login should be able to trigger or list.
+// Owner-only, checked in proxy.ts and again here — a snapshot is every row of every company's data,
+// so this is not something any active staff login should be able to trigger or list.
 
 export async function GET() {
+  const owner = await ownerAccess();
+  if (!owner.ok) return Response.json({ error: owner.error }, { status: owner.status });
   try {
     return Response.json(await listBackups());
   } catch (error) {
@@ -20,6 +23,8 @@ export async function GET() {
 }
 
 export async function POST() {
+  const owner = await ownerAccess();
+  if (!owner.ok) return Response.json({ error: owner.error }, { status: owner.status });
   try {
     const created = await backupDatabase();
     await recordAudit({
