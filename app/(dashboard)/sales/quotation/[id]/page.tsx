@@ -5,14 +5,14 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { useCompany } from '@/components/CompanyProvider';
+import QuotationSheet from '@/components/sales/QuotationSheet';
 import { useCompanyTable } from '@/lib/useCompanyTable';
 import { getQuotation, type QuotationDetail } from '@/lib/client-quotations';
-import { money } from '@/lib/money';
 import { type Customer } from '@/lib/sales-types';
 
 const STATUS_LABEL: Record<string, string> = {
-  // A draft is a quotation still being written — it prints, but it says so on the page rather
-  // than pretending to be a finished document. 'final' is the confirmed one.
+  // Shown above the sheet, on screen only. A draft also says so on the sheet itself, rather than
+  // pretending to be a finished document (components/sales/QuotationSheet.tsx).
   draft: 'Draft — not yet confirmed',
   final: 'Final',
   sent: 'Sent',
@@ -22,7 +22,7 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 /**
- * A formatted, printable quotation — the counterpart to app/(dashboard)/sales/invoice/[id], and
+ * A printable quotation on the shop's letterhead — the counterpart to app/(dashboard)/sales/invoice/[id], and
  * fixing the same bug that page fixed for invoices: the Quotation view modal's own "Print" button
  * used to call window.print() on the whole dashboard screen, not the quotation.
  *
@@ -79,110 +79,20 @@ export default function SalesQuotationPrintPage() {
     ? customers.find((row) => row.id === quotation.customer_id)
     : customers.find((row) => row.name === quotation.customer);
 
-  const discountAmount = Number(quotation.discount_amount || 0);
-  const gstAmount = Number(quotation.gst_amount || 0);
-  const gstInclusive = quotation.gst_mode === 'inclusive';
-  // Only worth a column when the quotation actually uses per-line discounts.
-  const anyLineDiscount = quotation.items.some((item) => Number(item.discount_percent) > 0);
-  // What the tax is charged on: the discounted amount, less the tax itself when the quoted rates
-  // already contain it.
-  const netTaxableValue = (Number(quotation.subtotal ?? quotation.total) - discountAmount) - (gstInclusive ? gstAmount : 0);
-
   return (
     <div>
-      <div className="no-print flex justify-between items-center mb-4">
+      <div className="no-print flex justify-between items-center mb-4" style={{ flexWrap: 'wrap', gap: 8 }}>
         <Link href="/sales" className="btn btn-ghost btn-sm"><ArrowLeft size={14} /> Back to Sales</Link>
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => window.print()}>
-          <Printer size={14} /> Print / Save as PDF
-        </button>
+        <div className="flex gap-2 items-center" style={{ flexWrap: 'wrap' }}>
+          <span className="text-muted text-sm">{STATUS_LABEL[quotation.status] ?? quotation.status}</span>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => window.print()}>
+            <Printer size={14} /> Print / Save as PDF
+          </button>
+        </div>
       </div>
 
-      <div className="invoice-sheet">
-        <div className="invoice-letterhead">
-          <div>
-            <div className="invoice-company-name">{activeCompany?.name || 'Company'}</div>
-            {activeCompany?.address && <div className="text-muted text-sm">{activeCompany.address}</div>}
-            <div className="text-muted text-sm">
-              {activeCompany?.gstin && <span>GSTIN: {activeCompany.gstin}</span>}
-              {activeCompany?.contact_phone && <span>{activeCompany.gstin ? ' · ' : ''}Phone: {activeCompany.contact_phone}</span>}
-              {activeCompany?.contact_email && <span>{(activeCompany.gstin || activeCompany.contact_phone) ? ' · ' : ''}{activeCompany.contact_email}</span>}
-            </div>
-          </div>
-          <div className="invoice-heading">
-            <div className="invoice-heading-title">QUOTATION</div>
-            <div className="pn-chip">{quotation.id}</div>
-            <div className="text-muted text-sm" style={{ marginTop: '6px' }}>
-              Date: {quotation.date} · Valid until: {quotation.validity}
-            </div>
-            <div className="text-muted text-sm">{STATUS_LABEL[quotation.status] ?? quotation.status}</div>
-          </div>
-        </div>
-
-        <div className="invoice-bill-to">
-          <small className="text-muted">Quoted To</small>
-          <div style={{ fontWeight: 600, fontSize: '15px' }}>{quotation.customer}</div>
-          {customer?.address && <div className="text-muted text-sm">{customer.address}</div>}
-          {(customer?.phone || customer?.gstin) && (
-            <div className="text-muted text-sm">
-              {customer?.phone && <span>Phone: {customer.phone}</span>}
-              {customer?.gstin && <span>{customer.phone ? ' · ' : ''}GSTIN: {customer.gstin}</span>}
-            </div>
-          )}
-        </div>
-
-        <div className="table-wrap">
-          <table className="erp-table invoice-items-table">
-            <thead>
-              <tr>
-                <th>Part No.</th>
-                <th>Description</th>
-                <th className="text-right">Qty</th>
-                <th className="text-right">Unit Price</th>
-                {anyLineDiscount && <th className="text-right">Discount</th>}
-                <th className="text-right">Line Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {quotation.items.map((item, index) => (
-                <tr key={`${item.part_number}-${index}`}>
-                  <td>{item.part_number || '—'}</td>
-                  <td>{item.name}</td>
-                  <td className="text-right">{item.qty}</td>
-                  <td className="text-right">₹{money(Number(item.unit_price))}</td>
-                  {anyLineDiscount && (
-                    <td className="text-right">
-                      {Number(item.discount_percent) > 0
-                        ? `${Number(item.discount_percent)}%  (-₹${money(Number(item.discount_amount ?? 0))})`
-                        : '—'}
-                    </td>
-                  )}
-                  <td className="text-right">₹{money(Number(item.line_total))}</td>
-                </tr>
-              ))}
-              {quotation.items.length === 0 && (
-                <tr><td colSpan={anyLineDiscount ? 6 : 5}><p className="text-muted text-sm" style={{ padding: '12px 0' }}>No line items on this quotation.</p></td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="report-summary">
-          <div className="report-line"><span>Subtotal{anyLineDiscount ? ' after item discounts' : ''}</span><span>₹{money(Number(quotation.subtotal ?? quotation.total))}</span></div>
-          {discountAmount > 0 && (
-            <div className="report-line"><span>Discount ({Number(quotation.discount_percent).toFixed(0)}%)</span><span className="text-danger">-₹{money(discountAmount)}</span></div>
-          )}
-          {gstAmount > 0 && (
-            <>
-              <div className="report-line"><span>Taxable value</span><span>₹{money(netTaxableValue)}</span></div>
-              <div className="report-line"><span>GST ({Number(quotation.gst_percent ?? 0).toFixed(0)}%){gstInclusive ? ' — included in the rates above' : ''}</span><span>₹{money(gstAmount)}</span></div>
-            </>
-          )}
-          <div className="report-line report-strong"><span>Quotation Total</span><strong>₹{money(Number(quotation.total))}</strong></div>
-        </div>
-
-        <p className="text-muted text-sm" style={{ marginTop: '16px' }}>
-          This is a quotation, not a tax invoice — stock and customer balances are unaffected until it is converted.
-        </p>
+      <div className="invoice-sheet" style={{ background: '#fff', overflowX: 'auto' }}>
+        <QuotationSheet quotation={quotation} company={activeCompany} customer={customer} />
       </div>
     </div>
   );
