@@ -2,6 +2,23 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2027-01-01 — Quotations: add items not in Stock, and the customer name is optional
+
+You asked to add an item on the quotation itself when it is not in Stock, and not to be forced to
+choose a customer.
+
+- **New item button on the quotation.** Type the name and price, then choose: **Add to Stock &
+  quotation** saves it as a part as well, and **Only on this quotation** just prints it. The same
+  choice appears when a search finds nothing.
+- **Fixed:** the quotation already offered a one-off line for an item not in Stock, but saving it always
+  failed.
+- **The customer is optional.** With no name, the quotation prints without the "To" part.
+- **A bill still needs a customer**, because the amount goes on their account. Press Convert on a
+  quotation with no name and it opens for you to choose one.
+- **Items stay in the order you typed them** when a quotation becomes a bill.
+- **Also fixed on bills:** a one-off line on a bill opened again had a stray dash before its name. It
+  could also make a job card's labour go on its draft bill twice.
+
 ## 2027-01-01 — Quotations: printed on your letterhead
 
 You sent your letterhead and asked for every quotation made in the ERP to be on it, with the new

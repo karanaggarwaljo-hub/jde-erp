@@ -55,6 +55,15 @@ export function addCustomLine(lines: InvoiceLine[], description: string): AddPar
   return { lines: [...lines, { part: description, qty: 1, price: 0, discount: 0, custom: true }], index: lines.length, merged: false };
 }
 
+/** A one-off line with its part number, name and rate already known: an item quoted without being
+ *  added to Stock (components/sales/QuickAddPart.tsx). */
+export function addOneOffLine(lines: InvoiceLine[], item: { partNumber: string; name: string; price: number }): AddPartResult {
+  const added = addCustomLine(lines, item.partNumber ? partLabel(item.partNumber, item.name) : item.name);
+  const line: InvoiceLine = { ...added.lines[added.index], price: item.price };
+  if (item.partNumber) line.oneOff = { partNumber: item.partNumber, name: item.name };
+  return { ...added, lines: [...lines, line] };
+}
+
 export type SoldInvoice = { id: string; customer: string; date: string; status: string };
 export type SoldItem = {
   invoice_id: string;

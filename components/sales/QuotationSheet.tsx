@@ -3,6 +3,8 @@
  * and date on the letterhead's own "Ref. No." and "Date" lines, who it is for, the parts, and the
  * totals. Black on white in every theme, like the bill: it is a paper document.
  *
+ * Made without a customer's name, it has no "To," at all rather than "Walk-in Customer".
+ *
  * It goes to a customer, so it says nothing about how the ERP works. Only a draft or a cancelled
  * quotation carries a word about its state; the rest is shown above the sheet, on screen only.
  */
@@ -12,6 +14,7 @@ import { QUOTATION_ART } from '@/components/sales/letterhead-art';
 import type { QuotationDetail } from '@/lib/client-quotations';
 import type { LetterheadCompany } from '@/lib/letterhead';
 import { money, paise } from '@/lib/money';
+import { namedCustomer } from '@/lib/sales-types';
 import { tallyDate } from '@/lib/tally-invoice';
 
 const CSS = `
@@ -53,6 +56,8 @@ export default function QuotationSheet({ quotation, company, customer }: { quota
   const netTaxableValue = (subtotal - discountAmount) - (gstInclusive ? gstAmount : 0);
   const state = quotation.status === 'draft' ? 'DRAFT — NOT YET CONFIRMED' : quotation.status === 'cancelled' ? 'CANCELLED' : '';
 
+  const to = namedCustomer(quotation.customer);
+
   return (
     <div className="qt">
       <style>{CSS}</style>
@@ -66,11 +71,13 @@ export default function QuotationSheet({ quotation, company, customer }: { quota
 
       <div className="qt-to">
         <div>
-          <div>To,</div>
-          <div className="qt-name">{quotation.customer}</div>
-          {customer?.address && <div style={{ whiteSpace: 'pre-line' }}>{customer.address}</div>}
-          {customer?.phone && <div>Phone: {customer.phone}</div>}
-          {customer?.gstin && <div>GSTIN: {customer.gstin}</div>}
+          {to && <>
+            <div>To,</div>
+            <div className="qt-name">{to}</div>
+            {customer?.address && <div style={{ whiteSpace: 'pre-line' }}>{customer.address}</div>}
+            {customer?.phone && <div>Phone: {customer.phone}</div>}
+            {customer?.gstin && <div>GSTIN: {customer.gstin}</div>}
+          </>}
         </div>
         {quotation.validity && <div className="qt-valid">Valid until <strong>{tallyDate(quotation.validity)}</strong></div>}
       </div>
