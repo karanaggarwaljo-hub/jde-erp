@@ -16,7 +16,8 @@ test('a line saved before a rename reopens under the part as it is called now', 
 
 test('a one-off line with no part behind it keeps its own text', () => {
   const saved = { product_id: null, part_number: '', name: 'Fitting labour' };
-  assert.equal(savedLineLabel(saved, CATALOGUE), ' - Fitting labour');
+  // With the dash it used to carry, a job's labour line on its own draft bill was not recognised.
+  assert.equal(savedLineLabel(saved, CATALOGUE), 'Fitting labour');
 });
 
 test('a line whose part has since been deleted keeps its saved text', () => {

@@ -63,9 +63,10 @@ export function quickPartFromTyped(typed: string): Pick<QuickPartForm, 'partNumb
 }
 
 /** A blank form, with the typed search text already placed. One on the shelf is the usual case at
- *  the counter: the part in the customer's hand. */
-export function emptyQuickPart(typed = ''): QuickPartForm {
-  return { ...quickPartFromTyped(typed), brand: '', salePrice: '', costPrice: '', stock: '1', hsn: '', category: '' };
+ *  the counter: the part in the customer's hand. A quotation starts at none (`stock`), since a part
+ *  is often quoted before it is bought. */
+export function emptyQuickPart(typed = '', stock = '1'): QuickPartForm {
+  return { ...quickPartFromTyped(typed), brand: '', salePrice: '', costPrice: '', stock, hsn: '', category: '' };
 }
 
 /** A typed amount, or null when the box holds something that is not one. Blank reads as null too:
@@ -78,6 +79,26 @@ function amount(value: string): number | null {
 }
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** An item quoted without being added to Stock: only what the quotation prints. */
+export type OneOffItem = { partNumber: string; name: string; price: number };
+
+/** Checks the same form for an item that goes on the quotation only. The boxes that describe a part
+ *  in Stock are not looked at. */
+export function checkOneOffItem(form: QuickPartForm): { ok: true; item: OneOffItem } | { ok: false; error: string } {
+  const name = form.name.trim().replace(/\s+/g, ' ');
+  if (!name) return { ok: false, error: "Type the item's name." };
+  const price = amount(form.salePrice);
+  if (price === null || price <= 0) return { ok: false, error: 'Type the price you are quoting.' };
+  return { ok: true, item: { partNumber: form.partNumber.trim().toUpperCase(), name, price } };
+}
+
+/** What was typed in the search box, as a one-off item whose rate is still to be filled in. A part
+ *  number typed on its own is the item's name: there is nothing else to call it. */
+export function oneOffFromTyped(typed: string): OneOffItem {
+  const { partNumber, name } = quickPartFromTyped(typed);
+  return name ? { partNumber, name, price: 0 } : { partNumber: '', name: partNumber, price: 0 };
+}
 
 /** Checks the form and turns it into what the save takes, or says in plain words what to fix.
  *  `known` is the shop's parts with their HSN codes: a blank HSN box is filled from them. */

@@ -2,7 +2,7 @@
 import { currentIdentity, indexProductsById, savedLineLabel } from '@/lib/trade-history';
 import type { MoneyChoice } from '@/lib/money-book';
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
   Printer,
@@ -25,6 +25,7 @@ import {
   Wallet,
   HandCoins,
   History,
+  PackagePlus,
 } from 'lucide-react';
 import { cleanInvoiceNumber, invoiceNumberProblem } from '@/lib/invoice-number';
 import { cleanOtherNames } from '@/lib/part-names';
@@ -32,7 +33,7 @@ import { gstStatusWarning } from '@/lib/gstin';
 import { saveSalesInvoice, deleteCustomerPayment, writeOffInvoiceBalance, receiveCustomerPayment, getInvoiceCost } from '@/lib/client-sales';
 import { realisedProfit, type InvoiceCost } from '@/lib/invoice-profit';
 import { invoiceBalanceDue, invoiceWrittenOff, wasSettledShort } from '@/lib/invoice-balance';
-import { addCustomLine, addPartToLines, buildLastSoldIndex, partLabeler } from '@/lib/sale-entry';
+import { addOneOffLine, addPartToLines, buildLastSoldIndex, partLabeler } from '@/lib/sale-entry';
 import { keepEnterInsideForm } from '@/lib/form-keys';
 import { deleteSalesReturn, type SalesReturnRow } from '@/lib/client-sales-returns';
 import { duplicateCreditNotes } from '@/lib/sales-returns';
@@ -43,12 +44,13 @@ import { usePartPhotos } from '@/lib/usePartPhotos';
 import { buildCustomerLedger } from '@/lib/customer-ledger';
 import AddCustomerModal from '@/components/AddCustomerModal';
 import { createPart } from '@/lib/client-inventory';
-import type { QuickPartInput } from '@/lib/quick-part';
+import { oneOffFromTyped, type OneOffItem, type QuickPartInput } from '@/lib/quick-part';
 import PartPicker from '@/components/PartPicker';
 import ReceivePaymentModal from '@/components/ReceivePaymentModal';
 import { useEntryIntent } from '@/lib/use-entry-intent';
 import { money, paise, round2 } from '@/lib/money';
 import InvoiceFormModal from '@/components/sales/InvoiceFormModal';
+import QuickAddPart from '@/components/sales/QuickAddPart';
 import FixBillModal from '@/components/sales/FixBillModal';
 import BillPickerModal from '@/components/sales/BillPickerModal';
 import SummaryLine, { type SummaryFact } from '@/components/SummaryLine';
@@ -62,6 +64,7 @@ import {
   CANCELLED_STATUS,
   QUOTATION_FINAL_STATUS,
   WALK_IN_CUSTOMER,
+  namedCustomer,
   type Customer,
   type Invoice,
   type InvoiceItem,
@@ -501,8 +504,9 @@ export default function SalesPage() {
       const product = products.find((p) => labelOf(p) === line.part);
       return {
         product_id: product?.id ?? null,
-        part_number: product?.part_number ?? '',
-        name: product?.name ?? line.part,
+        // An item that is not in Stock goes on as typed.
+        part_number: product?.part_number ?? line.oneOff?.partNumber ?? '',
+        name: product?.name ?? line.oneOff?.name ?? line.part,
         qty: line.qty,
         unit_price: line.price,
         line_total: quoteLineNet(line),
@@ -527,35 +531,41 @@ export default function SalesPage() {
     setShowQuotationModal(true);
   };
 
-  const loadQuotationFor = async (quote: Quotation, purpose: 'view' | 'edit') => {
-    if (!activeCompany) return;
+  /** Opens a saved quotation to look at or to change. Answers whether it opened. */
+  const loadQuotationFor = async (quote: Quotation, purpose: 'view' | 'edit'): Promise<boolean> => {
+    if (!activeCompany) return false;
     setLoadingQuotation(true);
     setQuotationError('');
     try {
       const detail = await getQuotation(quote.id, activeCompany.id);
       if (purpose === 'view') {
         setViewingQuotation(detail);
-        return;
+        return true;
       }
       if (detail.status === 'converted') {
         setQuotationError('This quotation has already been converted and can no longer be edited.');
-        return;
+        return false;
       }
       setEditingQuotation(detail);
       setQuoteCustomer(
         detail.customer_id
           ? customers.find((customer) => customer.id === detail.customer_id)?.name ?? detail.customer
-          : detail.customer === WALK_IN_CUSTOMER ? '' : detail.customer,
+          : namedCustomer(detail.customer),
       );
       setQuoteDate(detail.date);
       setQuoteValidity(detail.validity);
-      setQuoteLines(detail.items.map((item) => ({ part: savedLineLabel(item, productsById), qty: Number(item.qty), price: Number(item.unit_price), discount: Number(item.discount_percent ?? 0), custom: !item.product_id })));
+      setQuoteLines(detail.items.map((item) => ({
+        part: savedLineLabel(item, productsById), qty: Number(item.qty), price: Number(item.unit_price), discount: Number(item.discount_percent ?? 0), custom: !item.product_id,
+        ...(!item.product_id && item.part_number ? { oneOff: { partNumber: item.part_number, name: item.name } } : {}),
+      })));
       setQuoteDiscountPercent(Number(detail.discount_percent ?? 0));
       setQuoteGstPercent(Number(detail.gst_percent ?? 18));
       setQuoteGstInclusive(detail.gst_mode === 'inclusive');
       setShowQuotationModal(true);
+      return true;
     } catch (error) {
       setQuotationError(error instanceof Error ? error.message : 'Failed to load quotation details.');
+      return false;
     } finally {
       setLoadingQuotation(false);
     }
@@ -569,7 +579,19 @@ export default function SalesPage() {
   // the same entry: scan or type, Enter. Same merge rule too — quoting the same part twice means
   // a quantity, not two identical rows the customer has to read past.
   const addQuotePart = (part: PartOption) => setQuoteLines((current) => addPartToLines(current, part).lines);
-  const addQuoteCustomLine = (description: string) => setQuoteLines((current) => addCustomLine(current, description).lines);
+
+  // An item that is not in Stock yet (the owner, January 2027: "if I have not added the product there
+  // should be option to add items there"). The same dialog a bill uses, with one more way out of it:
+  // on the quotation only. `quoteNewItem` is what was typed in the search box while the dialog is
+  // open, null while it is closed.
+  const [quoteNewItem, setQuoteNewItem] = useState<string | null>(null);
+  const quotePicker = useRef<HTMLDivElement>(null);
+  const closeQuoteNewItem = () => {
+    setQuoteNewItem(null);
+    // Back to the search box once the dialog has gone, ready for the next part.
+    window.setTimeout(() => quotePicker.current?.querySelector('input')?.focus(), 0);
+  };
+  const addQuoteOneOff = (item: OneOffItem) => setQuoteLines((current) => addOneOffLine(current, item).lines);
 
   // Saves the quotation on screen, either parked as a draft or confirmed as final. Deliberately
   // one path for both, exactly like the invoice side: a draft and a confirmed quote are stored
@@ -592,10 +614,6 @@ export default function SalesPage() {
       setQuotationError('Add at least one part with a quantity and price before saving the quotation.');
       return;
     }
-    if (!quoteCustomer.trim()) {
-      setQuotationError('Choose a customer for this quotation.');
-      return;
-    }
     if (quoteValidity < quoteDate) {
       setQuotationError('The validity date cannot be before the quotation date.');
       return;
@@ -611,7 +629,8 @@ export default function SalesPage() {
         quotationId: editingQuotation?.id ?? null,
         isEdit: Boolean(editingQuotation),
         customerId: customers.find((entry) => entry.name === quoteCustomer)?.id ?? null,
-        customerLabel: quoteCustomer,
+        // No customer is fine: a price is often asked for by someone with no account.
+        customerLabel: quoteCustomer.trim() ? quoteCustomer : WALK_IN_CUSTOMER,
         date: quoteDate,
         validity: quoteValidity,
         items,
@@ -632,7 +651,7 @@ export default function SalesPage() {
         parking
           ? editingQuotation
             ? `${quote.id} saved — still a draft, so it can't be turned into an invoice yet.`
-            : `${quote.id} parked as a draft for ${quoteCustomer} — finish it whenever you like.`
+            : `${quote.id} parked as a draft${quoteCustomer.trim() ? ` for ${quoteCustomer}` : ''} — finish it whenever you like.`
           : wasDraft
             ? `${quote.id} confirmed — the draft is now a final quotation, ready to print or convert.`
             : `${quote.id} ${editingQuotation ? 'updated' : 'saved'} — inventory is unchanged until conversion.`
@@ -658,6 +677,14 @@ export default function SalesPage() {
       setQuotationError(`${quote.id} is still a draft. Open it and press Confirm Quotation before turning it into an invoice.`);
       return;
     }
+    // A quotation can be made with no customer; the bill it turns into cannot, because what it comes
+    // to goes on somebody's account. It is opened with that said, ready for one to be chosen.
+    if (!quote.customer_id) {
+      if (await loadQuotationFor(quote, 'edit')) {
+        setQuotationError('To make the bill, first choose the customer here and press Save Changes. Then press Convert.');
+      }
+      return;
+    }
     if (quote.validity < todayIso() && !window.confirm(`${quote.id} expired on ${quote.validity}. Convert it anyway?`)) return;
     // Converting draws the quoted quantities from stock, so a part without enough is named here,
     // in the same question. Its lines live in their own table, fetched now; if that fails the
@@ -670,7 +697,11 @@ export default function SalesPage() {
     const convertQuestion = quoteShortfalls.length > 0
       ? `${shortfallNotice(quoteShortfalls)}\n\nCreate an invoice from ${quote.id} anyway?`
       : `Create an invoice from ${quote.id}? This will deduct the saved quote quantities from stock.`;
-    if (!window.confirm(convertQuestion)) return;
+    const notInStock = quoteLines.filter((item) => !item.product_id).length;
+    const oneOffNote = notInStock > 0
+      ? `\n\n${notInStock === 1 ? '1 item on it is' : `${notInStock} items on it are`} not in Stock. ${notInStock === 1 ? 'It goes' : 'They go'} on the bill, but no stock moves.`
+      : '';
+    if (!window.confirm(convertQuestion + oneOffNote)) return;
     setConvertingQuotationId(quote.id);
     setQuotationError('');
     try {
@@ -1455,6 +1486,7 @@ export default function SalesPage() {
             </div>
             <div className="tbl-tools">
               <button className="btn btn-ghost btn-sm" onClick={() => setActiveTab('invoices')}><ArrowLeft size={14} /> Back to Invoices</button>
+              <button className="btn btn-secondary btn-sm" title="Your letterhead with nothing on it, to write on or to use for a letter" onClick={() => window.open('/sales/letterhead', '_blank')}><Printer size={14} /> Plain letterhead</button>
               <button className="btn btn-primary btn-sm" onClick={openQuotation}><Plus size={14} /> Create Quotation</button>
             </div>
           </div>
@@ -1671,12 +1703,26 @@ export default function SalesPage() {
         <div className="modal-header"><div><h3 id="quotation-modal-title" className="modal-title">{editingQuotation ? `Edit ${editingQuotation.id}` : 'Create Quotation'}</h3><p className="text-muted text-sm">Saving a quotation never changes inventory or customer balances.</p></div><button type="button" className="btn btn-ghost btn-sm" aria-label="Close" onClick={() => { setShowQuotationModal(false); setEditingQuotation(null); }}>✕</button></div>
         <div className="modal-body flex flex-col gap-4">
           {quotationError && <div className="alert alert-danger" role="alert">{quotationError}</div>}
-          <div className="form-grid-2"><div className="form-group"><label className="form-label">Customer</label><select required className="form-input form-select" value={quoteCustomer} onChange={(event) => setQuoteCustomer(event.target.value)}><option value="">Select customer…</option>{customers.map((entry) => <option key={entry.id} value={entry.name}>{entry.name}</option>)}</select></div><div className="form-group"><label className="form-label">Quote Date</label><input required type="date" className="form-input" value={quoteDate} onChange={(event) => setQuoteDate(event.target.value)} /></div><div className="form-group"><label className="form-label">Valid Until</label><input required type="date" min={quoteDate} className="form-input" value={quoteValidity} onChange={(event) => setQuoteValidity(event.target.value)} /></div></div>
+          <div className="form-grid-2"><div className="form-group"><label className="form-label" htmlFor="quote-customer">Customer (optional)</label><select id="quote-customer" className="form-input form-select" value={quoteCustomer} onChange={(event) => setQuoteCustomer(event.target.value)}><option value="">No name</option>{customers.map((entry) => <option key={entry.id} value={entry.name}>{entry.name}</option>)}</select>{!quoteCustomer && <small className="text-muted">It prints without a name. You need a customer only to turn it into a bill.</small>}</div><div className="form-group"><label className="form-label">Quote Date</label><input required type="date" className="form-input" value={quoteDate} onChange={(event) => setQuoteDate(event.target.value)} /></div><div className="form-group"><label className="form-label">Valid Until</label><input required type="date" min={quoteDate} className="form-input" value={quoteValidity} onChange={(event) => setQuoteValidity(event.target.value)} /></div></div>
           <div className="card card-sm bg-surface">
-            <h4 style={{ fontSize: '13px', fontWeight: 600, marginBottom: '10px' }}>Quoted Parts</h4>
-            {partOptions.length === 0
-              ? <p className="text-muted text-sm">Add parts in Stock before creating a quotation.</p>
-              : <PartPicker parts={partOptions} onPick={addQuotePart} onCustom={addQuoteCustomLine} onRememberName={rememberPartName} disabled={savingQuotation || savingQuoteDraft} />}
+            <div className="flex justify-between items-center gap-2" style={{ flexWrap: 'wrap', marginBottom: '10px' }}>
+              <div>
+                <h4 style={{ fontSize: '13px', fontWeight: 600 }}>Quoted Parts</h4>
+                <small className="text-muted">Not in Stock? Press New item.</small>
+              </div>
+              <button type="button" className="btn btn-secondary btn-sm" disabled={savingQuotation || savingQuoteDraft} onClick={() => setQuoteNewItem('')}><PackagePlus size={14} aria-hidden="true" /> New item</button>
+            </div>
+            <div ref={quotePicker}>
+              <PartPicker
+                parts={partOptions}
+                onPick={addQuotePart}
+                onCreate={setQuoteNewItem}
+                onCustom={(typed) => addQuoteOneOff(oneOffFromTyped(typed))}
+                customLabel="Only on this quotation"
+                onRememberName={rememberPartName}
+                disabled={savingQuotation || savingQuoteDraft}
+              />
+            </div>
             <div style={{ overflowX: 'auto', marginTop: '10px' }}>
               <table className="erp-table" style={{ minWidth: '620px' }}>
                 <thead><tr>
@@ -1696,8 +1742,8 @@ export default function SalesPage() {
                           <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}><span className="pn-chip">{matched.partNumber}</span><strong style={{ fontSize: '13px' }}>{matched.name}</strong></div>
                           <div className="text-muted text-sm mt-1">{matched.brand ? `${matched.brand} · ` : ''}{matched.stock} in stock</div>
                         </> : <>
-                          <strong style={{ fontSize: '13px' }}>{line.part}</strong>
-                          <div className="text-muted text-sm mt-1">One-off line — not in Stock</div>
+                          <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>{line.oneOff && <span className="pn-chip">{line.oneOff.partNumber}</span>}<strong style={{ fontSize: '13px' }}>{line.oneOff?.name ?? line.part}</strong></div>
+                          <div className="text-muted text-sm mt-1">Only on this quotation — not in Stock</div>
                         </>}
                       </td>
                       <td><input required type="number" min="1" className="form-input" style={{ textAlign: 'right' }} aria-label={`Quantity on quoted line ${index + 1}`} value={line.qty} onChange={(event) => updateQuoteLine(index, { qty: Number(event.target.value) })} /></td>
@@ -1710,7 +1756,7 @@ export default function SalesPage() {
                       <td className="text-center"><button type="button" className="btn btn-ghost btn-sm" aria-label={`Remove quoted line ${index + 1}`} title="Remove this line" style={{ color: 'var(--color-danger)' }} onClick={() => setQuoteLines((current) => current.filter((_, lineIndex) => lineIndex !== index))}><X size={14} /></button></td>
                     </tr>;
                   })}
-                  {quoteLines.length === 0 && partOptions.length > 0 && (
+                  {quoteLines.length === 0 && (
                     <tr><td colSpan={6}><div className="empty-state" style={{ padding: '22px 20px' }}>
                       <p className="empty-state-title">Nothing quoted yet</p>
                       <p className="empty-state-desc">Scan or type a part number in the box above, then press Enter.</p>
@@ -1750,6 +1796,19 @@ export default function SalesPage() {
           </button>
         </div>
       </form></div></div>}
+
+      {/* Outside the quotation's <form>, so its own Enter never saves the quotation. */}
+      {showQuotationModal && quoteNewItem !== null && (
+        <QuickAddPart
+          typed={quoteNewItem}
+          existing={partOptions}
+          known={partOptions.map((part) => ({ name: part.name, category: part.category, hsn_code: part.hsn }))}
+          categories={[...new Set(partOptions.map((part) => (part.category ?? '').trim()).filter(Boolean))].sort()}
+          onSave={async (input) => { addQuotePart(await quickAddPart(input)); closeQuoteNewItem(); }}
+          onOneOff={(item) => { addQuoteOneOff(item); closeQuoteNewItem(); }}
+          onClose={closeQuoteNewItem}
+        />
+      )}
 
       {whatsappInvoice && activeCompany && (
         <WhatsAppBillDialog

@@ -3,24 +3,23 @@
  * and date on the letterhead's own "Ref. No." and "Date" lines, who it is for, the parts, and the
  * totals. Black on white in every theme, like the bill: it is a paper document.
  *
+ * Made without a customer's name, it has no "To," at all rather than "Walk-in Customer".
+ *
  * It goes to a customer, so it says nothing about how the ERP works. Only a draft or a cancelled
  * quotation carries a word about its state; the rest is shown above the sheet, on screen only.
  */
 
-import Letterhead from '@/components/sales/Letterhead';
+import Letterhead, { LetterheadRef } from '@/components/sales/Letterhead';
 import { QUOTATION_ART } from '@/components/sales/letterhead-art';
 import type { QuotationDetail } from '@/lib/client-quotations';
 import type { LetterheadCompany } from '@/lib/letterhead';
 import { money, paise } from '@/lib/money';
+import { namedCustomer } from '@/lib/sales-types';
 import { tallyDate } from '@/lib/tally-invoice';
 
 const CSS = `
 .qt { background:#fff; color:#000; font-family:Arial, Helvetica, sans-serif; font-size:12px; line-height:1.4; min-width:640px; }
 .qt * { box-sizing:border-box; }
-.qt-ref { display:grid; grid-template-columns:1fr auto 1fr; align-items:end; gap:16px; margin:16px 0 18px; }
-.qt-ref > div { color:#3b3554; font-weight:700; font-size:13px; white-space:nowrap; }
-.qt-ref > div:last-child { text-align:right; }
-.qt-ref b { display:inline-block; min-width:110px; padding:0 6px 1px; text-align:center; color:#000; border-bottom:2px dotted #3b3554; }
 .qt-title { display:block; width:150px; height:auto; }
 .qt-state { text-align:center; margin:-8px 0 14px; font-weight:700; letter-spacing:.6px; color:#b00020; }
 .qt-to { display:flex; justify-content:space-between; gap:24px; margin-bottom:14px; }
@@ -53,24 +52,26 @@ export default function QuotationSheet({ quotation, company, customer }: { quota
   const netTaxableValue = (subtotal - discountAmount) - (gstInclusive ? gstAmount : 0);
   const state = quotation.status === 'draft' ? 'DRAFT — NOT YET CONFIRMED' : quotation.status === 'cancelled' ? 'CANCELLED' : '';
 
+  const to = namedCustomer(quotation.customer);
+
   return (
     <div className="qt">
       <style>{CSS}</style>
       <Letterhead company={company} />
-      <div className="qt-ref">
-        <div>Ref. No. <b>{quotation.id}</b></div>
+      <LetterheadRef refNo={quotation.id} date={tallyDate(quotation.date)}>
         <svg className="qt-title" viewBox={QUOTATION_ART.viewBox} role="img" aria-label="Quotation"><path fillRule="evenodd" d={QUOTATION_ART.d} /></svg>
-        <div>Date <b>{tallyDate(quotation.date)}</b></div>
-      </div>
+      </LetterheadRef>
       {state && <div className="qt-state">{state}</div>}
 
       <div className="qt-to">
         <div>
-          <div>To,</div>
-          <div className="qt-name">{quotation.customer}</div>
-          {customer?.address && <div style={{ whiteSpace: 'pre-line' }}>{customer.address}</div>}
-          {customer?.phone && <div>Phone: {customer.phone}</div>}
-          {customer?.gstin && <div>GSTIN: {customer.gstin}</div>}
+          {to && <>
+            <div>To,</div>
+            <div className="qt-name">{to}</div>
+            {customer?.address && <div style={{ whiteSpace: 'pre-line' }}>{customer.address}</div>}
+            {customer?.phone && <div>Phone: {customer.phone}</div>}
+            {customer?.gstin && <div>GSTIN: {customer.gstin}</div>}
+          </>}
         </div>
         {quotation.validity && <div className="qt-valid">Valid until <strong>{tallyDate(quotation.validity)}</strong></div>}
       </div>

@@ -136,5 +136,6 @@ export function currentIdentity<T extends { product_id?: string | null; part_num
 /** The picker label for a saved line, under the part's current label where it has one. */
 export function savedLineLabel(item: { product_id?: string | null; part_number: string; name: string }, byId: Map<string, NamedPart>): string {
   const current = currentIdentity(item, byId);
-  return current.label ?? partLabel(current.part_number, current.name);
+  // A one-off line usually has no number: it is its name alone, not " - name".
+  return current.label ?? (current.part_number ? partLabel(current.part_number, current.name) : current.name);
 }

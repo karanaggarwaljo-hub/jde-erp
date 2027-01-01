@@ -1,18 +1,21 @@
 'use client';
 
 /**
- * "Add a new part" over an open bill: the part being sold is not in Stock yet.
+ * "Add a new part" over an open bill or quotation: the part being sold is not in Stock yet.
  *
  * Kept to what a counter sale needs — the name, the price, how many are on the shelf — with the
  * rest optional and folded beneath. It saves the part to Stock the same way Stock does (with its
  * opening batch), and the bill puts it on as a line straight after, so the sale carries on from
  * where it stopped. The rules are in lib/quick-part.ts.
+ *
+ * On a quotation it can also go on the quotation only (`onOneOff`), for something priced for a
+ * customer that the shop may never keep.
  */
 
 import { useId, useState, type FormEvent } from 'react';
 import { PackagePlus } from 'lucide-react';
 import { keepEnterInsideForm, SAVE_SHORTCUT_HINT } from '@/lib/form-keys';
-import { checkQuickPart, emptyQuickPart, type ExistingPart, type QuickPartForm, type QuickPartInput } from '@/lib/quick-part';
+import { checkOneOffItem, checkQuickPart, emptyQuickPart, type ExistingPart, type OneOffItem, type QuickPartForm, type QuickPartInput } from '@/lib/quick-part';
 import { guessHsn, type HsnPart } from '@/lib/hsn-guess';
 
 export type QuickAddPartProps = {
@@ -26,11 +29,15 @@ export type QuickAddPartProps = {
   known: readonly HsnPart[];
   /** Saves the part and puts it on the bill. Throws with a message the person can act on. */
   onSave: (input: QuickPartInput) => Promise<void>;
+  /** Given on a quotation: puts the item on it without adding it to Stock. */
+  onOneOff?: (item: OneOffItem) => void;
   onClose: () => void;
 };
 
-export default function QuickAddPart({ typed, existing, categories, known, onSave, onClose }: QuickAddPartProps) {
-  const [form, setForm] = useState<QuickPartForm>(() => emptyQuickPart(typed));
+export default function QuickAddPart({ typed, existing, categories, known, onSave, onOneOff, onClose }: QuickAddPartProps) {
+  const quoting = Boolean(onOneOff);
+  const paper = quoting ? 'quotation' : 'bill';
+  const [form, setForm] = useState<QuickPartForm>(() => emptyQuickPart(typed, quoting ? '0' : '1'));
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const id = useId();
@@ -61,6 +68,12 @@ export default function QuickAddPart({ typed, existing, categories, known, onSav
     }
   };
 
+  const quoteOnly = () => {
+    const checked = checkOneOffItem(form);
+    if (checked.ok) onOneOff?.(checked.item);
+    else setError(checked.error);
+  };
+
   const stock = Number(form.stock);
   // A blank HSN box shows the code it will be saved with, worked out as the name is typed.
   const hsnGuess = form.hsn.trim() ? null : guessHsn({ name: form.name, category: form.category }, known);
@@ -77,8 +90,8 @@ export default function QuickAddPart({ typed, existing, categories, known, onSav
         >
           <div className="modal-header">
             <div>
-              <h3 id={`${id}-title`} className="modal-title flex items-center gap-2"><PackagePlus size={18} aria-hidden="true" /> Add a new part</h3>
-              <div className="text-muted text-sm" style={{ marginTop: '3px' }}>It is saved in Stock and put on this bill.</div>
+              <h3 id={`${id}-title`} className="modal-title flex items-center gap-2"><PackagePlus size={18} aria-hidden="true" /> {quoting ? 'Add a new item' : 'Add a new part'}</h3>
+              <div className="text-muted text-sm" style={{ marginTop: '3px' }}>{quoting ? 'Save it in Stock too, or put it on this quotation only.' : 'It is saved in Stock and put on this bill.'}</div>
             </div>
             <button type="button" className="btn btn-ghost btn-sm" aria-label="Close" onClick={onClose} disabled={saving}>✕</button>
           </div>
@@ -91,16 +104,20 @@ export default function QuickAddPart({ typed, existing, categories, known, onSav
             <div className="form-grid-2">
               <div className="form-group">
                 <label className="form-label" htmlFor={`${id}-salePrice`}>Selling price (₹) *</label>
-                <input className="form-input" required inputMode="decimal" autoComplete="off" placeholder="Rate on this bill" autoFocus={firstEmpty === 'salePrice'} {...field('salePrice')} />
+                <input className="form-input" required inputMode="decimal" autoComplete="off" placeholder={`Rate on this ${paper}`} autoFocus={firstEmpty === 'salePrice'} {...field('salePrice')} />
               </div>
               <div className="form-group">
                 <label className="form-label" htmlFor={`${id}-stock`}>How many you have now *</label>
                 <input className="form-input" required inputMode="decimal" autoComplete="off" {...field('stock')} />
-                <span className={stock === 0 && form.stock.trim() !== '' ? 'text-warning text-sm' : 'text-muted text-sm'}>
-                  {stock === 0 && form.stock.trim() !== ''
-                    ? 'With 0, this bill takes it below zero.'
-                    : 'Count the ones on this bill too.'}
-                </span>
+                {quoting
+                  ? <span className="text-muted text-sm">0 if you do not have it yet.</span>
+                  : (
+                    <span className={stock === 0 && form.stock.trim() !== '' ? 'text-warning text-sm' : 'text-muted text-sm'}>
+                      {stock === 0 && form.stock.trim() !== ''
+                        ? 'With 0, this bill takes it below zero.'
+                        : 'Count the ones on this bill too.'}
+                    </span>
+                  )}
               </div>
             </div>
             <div className="form-grid-2">
@@ -131,10 +148,12 @@ export default function QuickAddPart({ typed, existing, categories, known, onSav
               <datalist id={`${id}-categories`}>{categories.map((category) => <option key={category} value={category} />)}</datalist>
             </div>
           </div>
-          <div className="modal-footer">
-            <span className="text-muted text-sm" style={{ marginRight: 'auto' }}>{SAVE_SHORTCUT_HINT}</span>
+          <div className="modal-footer" style={{ flexWrap: 'wrap' }}>
+            {/* No room beside three buttons. */}
+            {!quoting && <span className="text-muted text-sm" style={{ marginRight: 'auto' }}>{SAVE_SHORTCUT_HINT}</span>}
             <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>Cancel</button>
-            <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Adding…' : 'Add to Stock & bill'}</button>
+            {quoting && <button type="button" className="btn btn-secondary" onClick={quoteOnly} disabled={saving}>Only on this quotation</button>}
+            <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Adding…' : `Add to Stock & ${paper}`}</button>
           </div>
         </form>
       </div>

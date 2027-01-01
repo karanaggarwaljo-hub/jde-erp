@@ -36,6 +36,8 @@ export type PartPickerProps<T extends PickablePart> = {
   onPick: (part: T) => void;
   /** Recording something that is not in the catalogue. Omitted hides the option entirely. */
   onCustom?: (description: string) => void;
+  /** What that option is called; a quotation does not "bill" it. */
+  customLabel?: string;
   /** Adding what was typed to Stock as a new part (components/sales/QuickAddPart.tsx). Omitted
    *  hides the option. Offered first when nothing matches: a real part moves stock and is found
    *  next time, where a one-off line does neither. */
@@ -54,7 +56,7 @@ export type PartPickerProps<T extends PickablePart> = {
 
 const MAX_RESULTS = 8;
 
-export default function PartPicker<T extends PickablePart>({ parts, onPick, onCustom, onCreate, onRememberName, lastTraded, lastLabel = 'last', disabled, autoFocus }: PartPickerProps<T>) {
+export default function PartPicker<T extends PickablePart>({ parts, onPick, onCustom, customLabel = 'Bill it as a one-off line', onCreate, onRememberName, lastTraded, lastLabel = 'last', disabled, autoFocus }: PartPickerProps<T>) {
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState(0);
   const [open, setOpen] = useState(false);
@@ -284,7 +286,7 @@ export default function PartPicker<T extends PickablePart>({ parts, onPick, onCu
                     setOpen(false);
                     inputRef.current?.focus();
                   }}
-                ><Plus size={13} /> Bill it as a one-off line</button>
+                ><Plus size={13} /> {customLabel}</button>
               )}
             </div>
           )}

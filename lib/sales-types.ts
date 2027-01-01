@@ -98,6 +98,8 @@ export type InvoiceItem = {
 export type Quotation = {
   id: string;
   company_id: string;
+  /** Blank on a quotation made without a customer, which is stored as WALK_IN_CUSTOMER. */
+  customer_id?: string | null;
   customer: string;
   date: string;
   validity: string;
@@ -146,8 +148,15 @@ export function isCountedSale(invoice: { status?: string | null }): boolean {
 export const QUOTATION_FINAL_STATUS = 'final';
 
 /** Billed to the counter, with no customer account behind it. A sale that isn't fully paid may
- *  not use this — see the credit check in the sales page. */
+ *  not use this — see the credit check in the sales page. A quotation made without a customer
+ *  carries it too. */
 export const WALK_IN_CUSTOMER = 'Walk-in Customer';
+
+/** The customer a document names, or '' when it was made without one. */
+export function namedCustomer(customer: string | null | undefined): string {
+  const name = String(customer ?? '').trim();
+  return name === WALK_IN_CUSTOMER ? '' : name;
+}
 
 /** GST state codes and names: lib/gst-supply.ts holds the one list. */
 export { GST_STATES as GST_STATE_NAMES } from './gst-supply';
@@ -160,7 +169,9 @@ export type PaymentStatus = 'paid' | 'partial' | 'unpaid';
  *  not offer one — absent means none. */
 /** `custom` marks a one-off line, typed in rather than picked from Inventory (labour, a part not
  *  stocked): it is billed as typed and moves no stock. */
-export type InvoiceLine = { part: string; qty: number; price: number; discount?: number; custom?: boolean };
+/** `oneOff` keeps a one-off line's part number apart from its name, so a quotation can print the
+ *  number in its own column. Absent when it was typed without one. */
+export type InvoiceLine = { part: string; qty: number; price: number; discount?: number; custom?: boolean; oneOff?: { partNumber: string; name: string } };
 
 /** A part as offered in the "type a part" datalist: the label the owner picks, plus everything
  *  the form fills in behind it once picked. */
