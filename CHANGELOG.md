@@ -2,6 +2,15 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2027-01-01 — Quotations: Convert makes the bill again
+
+You pressed Convert on a quotation and the ERP showed "could not finish that".
+
+- **What went wrong:** the step that turns a quotation into a bill did not pass on whether GST is added
+  on top of the prices or already inside them, and a bill cannot be saved without that. It failed for
+  every quotation, and saved nothing when it did.
+- **It is fixed:** the bill takes this from the quotation, along with its parts, discount and total.
+
 ## 2026-12-30 — Security: tighter checks after a full security check
 
 You asked for a full security check of the ERP, and then to fix what it found.
