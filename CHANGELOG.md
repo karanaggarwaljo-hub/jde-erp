@@ -2,10 +2,10 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
-## 2027-01-01 — Quotations: add items not in Stock, and the customer name is optional
+## 2027-01-01 — Quotations: add items not in Stock, no customer name needed, and a plain letterhead
 
-You asked to add an item on the quotation itself when it is not in Stock, and not to be forced to
-choose a customer.
+You asked to add an item on the quotation itself when it is not in Stock, not to be forced to choose a
+customer, and to print the letterhead plain.
 
 - **New item button on the quotation.** Type the name and price, then choose: **Add to Stock &
   quotation** saves it as a part as well, and **Only on this quotation** just prints it. The same
@@ -15,6 +15,9 @@ choose a customer.
 - **The customer is optional.** With no name, the quotation prints without the "To" part.
 - **A bill still needs a customer**, because the amount goes on their account. Press Convert on a
   quotation with no name and it opens for you to choose one.
+- **Plain letterhead.** A button on the Quotations page prints your letterhead with nothing on it: your
+  details, and empty "Ref. No." and "Date" lines, like your printed paper. Write on it by hand, or save
+  it as a PDF.
 - **Items stay in the order you typed them** when a quotation becomes a bill.
 - **Also fixed on bills:** a one-off line on a bill opened again had a stray dash before its name. It
   could also make a job card's labour go on its draft bill twice.

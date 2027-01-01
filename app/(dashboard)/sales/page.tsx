@@ -1486,6 +1486,7 @@ export default function SalesPage() {
             </div>
             <div className="tbl-tools">
               <button className="btn btn-ghost btn-sm" onClick={() => setActiveTab('invoices')}><ArrowLeft size={14} /> Back to Invoices</button>
+              <button className="btn btn-secondary btn-sm" title="Your letterhead with nothing on it, to write on or to use for a letter" onClick={() => window.open('/sales/letterhead', '_blank')}><Printer size={14} /> Plain letterhead</button>
               <button className="btn btn-primary btn-sm" onClick={openQuotation}><Plus size={14} /> Create Quotation</button>
             </div>
           </div>

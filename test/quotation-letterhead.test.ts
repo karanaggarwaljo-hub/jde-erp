@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { PlainLetterhead } from '../components/sales/Letterhead';
 import QuotationSheet from '../components/sales/QuotationSheet';
 import type { QuotationDetail } from '../lib/client-quotations';
 import { addressOnOneLine, letterheadPhone, letterheadText } from '../lib/letterhead';
@@ -56,4 +57,13 @@ test('another company gets its own name, never Jai Durga’s lettering, and no b
   const page = html(quote(), { name: 'Other Traders' });
   assert.match(page, /M\/s <\/span>Other Traders/);
   assert.doesNotMatch(page, /Jai Durga|lh-deals"|lh-address"|GSTIN : |M : /);
+});
+
+test('the plain letterhead has the shop’s details and two empty lines, and is not a quotation', () => {
+  const page = renderToStaticMarkup(createElement(PlainLetterhead, { company: COMPANY })).replace(/<style>[\s\S]*?<\/style>/, '');
+  assert.match(page, /GSTIN : 04ABCDE1234F1Z5/);
+  assert.match(page, /SCF 1, TEST MARKET, CHANDIGARH/);
+  assert.match(page, /Ref\. No\. <b><\/b>/);
+  assert.match(page, /Date <b><\/b>/);
+  assert.doesNotMatch(page, /quotation|total|<table/i);
 });
