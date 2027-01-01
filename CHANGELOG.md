@@ -2,6 +2,19 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2027-01-01 — Quotations: printed on your letterhead
+
+You sent your letterhead and asked for every quotation made in the ERP to be on it, with the new
+address instead of the old one.
+
+- **Every quotation now prints on the letterhead**: your shop name in its own lettering, GSTIN, both
+  mobile numbers, "Deals in" and the new address. It is redrawn from your copy, so it prints sharp.
+- **Ref. No. and Date fill themselves in** from the quotation.
+- **The address comes from Settings → Companies.** Change it there and the letterhead changes. The
+  second mobile number and the "Deals in" line have their own boxes there too.
+- A draft says DRAFT on the paper. The line about stock and balances no longer prints, as it meant
+  nothing to a customer.
+
 ## 2027-01-01 — Quotations: Convert makes the bill again
 
 You pressed Convert on a quotation and the ERP showed "could not finish that".
