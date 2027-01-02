@@ -2,6 +2,19 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2027-01-02 — Daily Sales: write down every sale, with a bill or without one
+
+You asked for a place to record all your sales, as some are made without giving a bill.
+
+- **A new screen in the menu, Daily Sales.** Pick the item, type the quantity and price, say how it was
+  paid (cash, UPI / bank, or not paid yet), and save. The customer's name is optional when it is paid.
+- **The day's list shows every sale**, with a bill or without one, and what it adds up to: the total, cash,
+  UPI, and what is still to get. Yesterday, this month or any other day can be opened too.
+- **A sale without a bill gets its own number** (CS-1001, CS-1002…), so your bill numbers are not used up.
+- **Make bill** turns it into a proper bill under your own bill number, if the customer asks later.
+- **It is a real sale everywhere else:** it takes the parts out of Stock and counts in the Day Book, the
+  customer's balance, profit and GST.
+
 ## 2027-01-02 — Customers: change the name, and add one from a quotation
 
 You said there was no way to add or change a customer's name.

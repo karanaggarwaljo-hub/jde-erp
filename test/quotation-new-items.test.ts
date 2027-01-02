@@ -39,7 +39,7 @@ test('the walk-in label is not a customer name', () => {
 
 test('an item for the quotation only needs just a name and a price', () => {
   const form = { ...emptyQuickPart('32/925694 fuel  filter', '0'), stock: '', hsn: 'junk' };
-  assert.deepEqual(checkOneOffItem(form), { ok: false, error: 'Type the price you are quoting.' });
+  assert.deepEqual(checkOneOffItem(form), { ok: false, error: 'Type the price.' });
   assert.deepEqual(checkOneOffItem({ ...form, salePrice: '₹1,250' }), { ok: true, item: { partNumber: '32/925694', name: 'fuel filter', price: 1250 } });
   assert.equal(checkOneOffItem({ ...form, name: ' ', salePrice: '5' }).ok, false);
 });
@@ -63,7 +63,7 @@ test('a one-off line opened again is its name, with no stray dash', () => {
 
 test('on a quotation the new-item window offers both ways, and starts at none on the shelf', () => {
   const props = { typed: 'cabin glass', existing: [], categories: [], known: [], onSave: async () => {}, onClose: () => {} };
-  const onQuote = renderToStaticMarkup(createElement(QuickAddPart, { ...props, onOneOff: () => {} }));
+  const onQuote = renderToStaticMarkup(createElement(QuickAddPart, { ...props, paper: 'quotation', onOneOff: () => {} }));
   assert.match(onQuote, /Only on this quotation/);
   assert.match(onQuote, /Add to Stock &amp; quotation/);
   assert.match(onQuote, /-stock"[^>]*value="0"/);

@@ -16,9 +16,30 @@
  */
 
 import { buildLastTradedIndex, partLabel, partLabeler, type LastTraded } from '@/lib/trade-history';
-import type { InvoiceLine, PartOption } from '@/lib/sales-types';
+import type { InvoiceLine, PartOption, Product } from '@/lib/sales-types';
 
 export { partLabel, partLabeler };
+
+/** A Stock row as the part search and the bill's lines know it. `value` is what a line stores and
+ *  what the save path matches on. Numbers are coerced here: Postgres numeric columns arrive as
+ *  strings over the REST API, and the search ranking and the stock/below-cost warnings compare them. */
+export function partOptionOf(product: Product, label: string, photo: string | null): PartOption & { photo: string | null } {
+  return {
+    id: product.id,
+    value: label,
+    otherNumbers: product.other_numbers ?? [],
+    otherNames: product.other_names ?? [],
+    price: Number(product.sale_price) || 0,
+    costPrice: Number(product.cost_price) || 0,
+    category: product.category,
+    partNumber: product.part_number,
+    name: product.name,
+    brand: product.brand,
+    stock: Number(product.current_stock) || 0,
+    hsn: product.hsn_code,
+    photo,
+  };
+}
 
 export type AddPartResult = {
   lines: InvoiceLine[];

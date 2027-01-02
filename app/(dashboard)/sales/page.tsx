@@ -33,7 +33,7 @@ import { gstStatusWarning } from '@/lib/gstin';
 import { saveSalesInvoice, deleteCustomerPayment, writeOffInvoiceBalance, receiveCustomerPayment, getInvoiceCost } from '@/lib/client-sales';
 import { realisedProfit, type InvoiceCost } from '@/lib/invoice-profit';
 import { invoiceBalanceDue, invoiceWrittenOff, wasSettledShort } from '@/lib/invoice-balance';
-import { addOneOffLine, addPartToLines, buildLastSoldIndex, partLabeler } from '@/lib/sale-entry';
+import { addOneOffLine, addPartToLines, buildLastSoldIndex, partLabeler, partOptionOf } from '@/lib/sale-entry';
 import { keepEnterInsideForm } from '@/lib/form-keys';
 import { deleteSalesReturn, type SalesReturnRow } from '@/lib/client-sales-returns';
 import { duplicateCreditNotes } from '@/lib/sales-returns';
@@ -58,6 +58,7 @@ import RowMenu from '@/components/RowMenu';
 import WhatsAppIcon from '@/components/WhatsAppIcon';
 import WhatsAppBillDialog from '@/components/sales/WhatsAppBillDialog';
 import { shareBlockedReason } from '@/lib/bill-share';
+import { isCounterSale } from '@/lib/counter-sale';
 import { amountReceived, billTotals, lineDiscountAmount, lineDiscountPercent, lineGross, lineNet } from '@/lib/invoice-totals';
 import {
   DRAFT_STATUS,
@@ -100,27 +101,6 @@ function todayIso() {
 // How many invoice rows are painted at once. Every invoice is already in memory — this changes
 // nothing about what is loaded, only how much of it is rendered, so paging costs no extra request.
 const PAGE_SIZE = 25;
-
-/** A Stock row as the part search and the bill's lines know it. `value` is what a line stores and
- *  what the save path matches on. Numbers are coerced here: Postgres numeric columns arrive as
- *  strings over the REST API, and the search ranking and the stock/below-cost warnings compare them. */
-function partOptionOf(product: Product, label: string, photo: string | null): PartOption & { photo: string | null } {
-  return {
-    id: product.id,
-    value: label,
-    otherNumbers: product.other_numbers ?? [],
-    otherNames: product.other_names ?? [],
-    price: Number(product.sale_price) || 0,
-    costPrice: Number(product.cost_price) || 0,
-    category: product.category,
-    partNumber: product.part_number,
-    name: product.name,
-    brand: product.brand,
-    stock: Number(product.current_stock) || 0,
-    hsn: product.hsn_code,
-    photo,
-  };
-}
 
 // Reference data, not business data: the statutory GST state codes, which are the first two
 // digits of every GSTIN. Used only to name the place of supply on a tax invoice — nothing here
@@ -1331,7 +1311,7 @@ export default function SalesPage() {
                     ? Math.max(0, Math.min(100, Math.round((Number(invoice.paid) / invoiceTotal) * 100)))
                     : 0;
                   return <tr key={invoice.id}>
-                    <td><span className="pn-chip">{invoice.id}</span></td>
+                    <td><span className="pn-chip">{invoice.id}</span>{isCounterSale(invoice.id) && <div className="text-muted text-sm" style={{ marginTop: '2px' }}>No bill given</div>}</td>
                     <td>
                       <div className="font-semibold">{invoice.customer}</div>
                       {customerRow?.address
@@ -1809,6 +1789,7 @@ export default function SalesPage() {
           known={partOptions.map((part) => ({ name: part.name, category: part.category, hsn_code: part.hsn }))}
           categories={[...new Set(partOptions.map((part) => (part.category ?? '').trim()).filter(Boolean))].sort()}
           onSave={async (input) => { addQuotePart(await quickAddPart(input)); closeQuoteNewItem(); }}
+          paper="quotation"
           onOneOff={(item) => { addQuoteOneOff(item); closeQuoteNewItem(); }}
           onClose={closeQuoteNewItem}
         />

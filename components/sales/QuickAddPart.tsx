@@ -9,7 +9,7 @@
  * where it stopped. The rules are in lib/quick-part.ts.
  *
  * On a quotation it can also go on the quotation only (`onOneOff`), for something priced for a
- * customer that the shop may never keep.
+ * customer that the shop may never keep. Daily Sales offers the same, for a sale.
  */
 
 import { useId, useState, type FormEvent } from 'react';
@@ -29,14 +29,16 @@ export type QuickAddPartProps = {
   known: readonly HsnPart[];
   /** Saves the part and puts it on the bill. Throws with a message the person can act on. */
   onSave: (input: QuickPartInput) => Promise<void>;
-  /** Given on a quotation: puts the item on it without adding it to Stock. */
+  /** Given on a quotation or a daily sale: puts the item on it without adding it to Stock. */
   onOneOff?: (item: OneOffItem) => void;
+  /** What the item is being put on, in the window's own words. */
+  paper?: 'bill' | 'quotation' | 'sale';
   onClose: () => void;
 };
 
-export default function QuickAddPart({ typed, existing, categories, known, onSave, onOneOff, onClose }: QuickAddPartProps) {
-  const quoting = Boolean(onOneOff);
-  const paper = quoting ? 'quotation' : 'bill';
+export default function QuickAddPart({ typed, existing, categories, known, onSave, onOneOff, paper = 'bill', onClose }: QuickAddPartProps) {
+  // Nothing leaves the shelf for a quotation; a bill or a sale takes the part with it.
+  const quoting = paper === 'quotation';
   const [form, setForm] = useState<QuickPartForm>(() => emptyQuickPart(typed, quoting ? '0' : '1'));
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -68,7 +70,7 @@ export default function QuickAddPart({ typed, existing, categories, known, onSav
     }
   };
 
-  const quoteOnly = () => {
+  const oneOffOnly = () => {
     const checked = checkOneOffItem(form);
     if (checked.ok) onOneOff?.(checked.item);
     else setError(checked.error);
@@ -90,8 +92,8 @@ export default function QuickAddPart({ typed, existing, categories, known, onSav
         >
           <div className="modal-header">
             <div>
-              <h3 id={`${id}-title`} className="modal-title flex items-center gap-2"><PackagePlus size={18} aria-hidden="true" /> {quoting ? 'Add a new item' : 'Add a new part'}</h3>
-              <div className="text-muted text-sm" style={{ marginTop: '3px' }}>{quoting ? 'Save it in Stock too, or put it on this quotation only.' : 'It is saved in Stock and put on this bill.'}</div>
+              <h3 id={`${id}-title`} className="modal-title flex items-center gap-2"><PackagePlus size={18} aria-hidden="true" /> {onOneOff ? 'Add a new item' : 'Add a new part'}</h3>
+              <div className="text-muted text-sm" style={{ marginTop: '3px' }}>{onOneOff ? `Save it in Stock too, or put it on this ${paper} only.` : `It is saved in Stock and put on this ${paper}.`}</div>
             </div>
             <button type="button" className="btn btn-ghost btn-sm" aria-label="Close" onClick={onClose} disabled={saving}>✕</button>
           </div>
@@ -114,8 +116,8 @@ export default function QuickAddPart({ typed, existing, categories, known, onSav
                   : (
                     <span className={stock === 0 && form.stock.trim() !== '' ? 'text-warning text-sm' : 'text-muted text-sm'}>
                       {stock === 0 && form.stock.trim() !== ''
-                        ? 'With 0, this bill takes it below zero.'
-                        : 'Count the ones on this bill too.'}
+                        ? `With 0, this ${paper} takes it below zero.`
+                        : `Count the ones on this ${paper} too.`}
                     </span>
                   )}
               </div>
@@ -150,9 +152,9 @@ export default function QuickAddPart({ typed, existing, categories, known, onSav
           </div>
           <div className="modal-footer" style={{ flexWrap: 'wrap' }}>
             {/* No room beside three buttons. */}
-            {!quoting && <span className="text-muted text-sm" style={{ marginRight: 'auto' }}>{SAVE_SHORTCUT_HINT}</span>}
+            {!onOneOff && <span className="text-muted text-sm" style={{ marginRight: 'auto' }}>{SAVE_SHORTCUT_HINT}</span>}
             <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>Cancel</button>
-            {quoting && <button type="button" className="btn btn-secondary" onClick={quoteOnly} disabled={saving}>Only on this quotation</button>}
+            {onOneOff && <button type="button" className="btn btn-secondary" onClick={oneOffOnly} disabled={saving}>Only on this {paper}</button>}
             <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Adding…' : `Add to Stock & ${paper}`}</button>
           </div>
         </form>

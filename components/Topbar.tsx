@@ -19,6 +19,7 @@ type Supplier = { balance: number };
 const searchTargets = [
   { label: 'Home', detail: 'Big buttons for the everyday jobs', href: '/dashboard', keywords: 'home dashboard overview start' },
   { label: 'Day Book', detail: 'Everything that happened, day by day', href: '/daybook', keywords: 'day book daybook today cash in out' },
+  { label: 'Daily Sales', detail: 'Write down every sale, with or without a bill', href: '/daily-sales', keywords: 'daily sales counter sale without bill no bill cash sale record today' },
   { label: 'Sales', detail: 'Bills, quotations and returns', href: '/sales', keywords: 'sales bill invoice quotation return credit note customer inv qt' },
   { label: 'Purchases', detail: 'Stock you bought, and supplier bills', href: '/purchases', keywords: 'purchase buy supplier po grn bill' },
   { label: 'Expenses', detail: 'Rent, salary, freight', href: '/expenses', keywords: 'expense rent salary transport freight electricity' },

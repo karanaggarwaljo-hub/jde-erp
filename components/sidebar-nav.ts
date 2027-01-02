@@ -18,6 +18,7 @@ import {
   Wallet,
   FolderOpen,
   Newspaper,
+  NotebookPen,
   Wrench,
   FileSearch,
 } from 'lucide-react';
@@ -61,6 +62,8 @@ export function isCurrentScreen(pathname: string | null, href: string): boolean 
 export const navItems: NavEntry[] = [
   { name: 'Home', href: '/dashboard', icon: House },
   { name: 'Day Book', href: '/daybook', icon: BookOpen },
+  // Every sale of the day, and where one is written down when no bill is given (lib/counter-sale.ts).
+  { name: 'Daily Sales', href: '/daily-sales', icon: NotebookPen },
   { name: 'Sales', href: '/sales', icon: ShoppingCart },
   { name: 'Purchases', href: '/purchases', icon: Truck },
   { name: 'Expenses', href: '/expenses', icon: Wallet },
