@@ -385,6 +385,15 @@ export type SaveSalesInvoiceInput = {
   gstMode: 'inclusive' | 'exclusive';
 };
 
+/** Changes a customer's name on the customer and on every bill, receipt, quotation and other record
+ *  that carries it, in one transaction (jde_rename_customer, scripts/rename-customer.sql). */
+export async function renameCustomer(companyId: string, customerId: string, name: string): Promise<{ name: string; bills: number; payments: number; quotations: number }> {
+  const { data, error } = await getClient().rpc('jde_rename_customer', { p_company_id: companyId, p_customer_id: customerId, p_name: name });
+  if (error) throw error;
+  const moved = (data ?? {}) as Record<string, unknown>;
+  return { name: String(moved.name ?? name), bills: Number(moved.bills) || 0, payments: Number(moved.payments) || 0, quotations: Number(moved.quotations) || 0 };
+}
+
 /** Atomically creates or edits a sales invoice — header, line items, FIFO stock
  *  consumption/restoration, and customer balance — as one database transaction (jde_save_sales_invoice),
  *  instead of the 6-10 separate browser-initiated calls the Sales page used to make, which could leave

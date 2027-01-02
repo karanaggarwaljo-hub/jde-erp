@@ -73,7 +73,7 @@ export default function CustomersPage() {
   const { rows: customers, loading, create, update: updateCustomer, activeCompany } = useCompanyTable<Customer>('customers');
   // Settings → Companies can switch customers' GST status off (lib/gstin.ts).
   const tracksGstStatus = activeCompany?.gst_status_tracking !== false;
-  const { rows: invoices, loading: invoicesLoading } = useCompanyTable<Invoice>('invoices');
+  const { rows: invoices, loading: invoicesLoading, reload: reloadInvoices } = useCompanyTable<Invoice>('invoices');
   // Needed to work out what each sale actually earned: line totals against the real FIFO cost
   // drawn for them. Without these two, the tiers could only rank revenue, which on this app's own
   // data points at the wrong customer (see lib/customer-insights.ts).
@@ -346,8 +346,13 @@ export default function CustomersPage() {
                       <Fragment key={customer.id}>
                       <tr>
                         <td>
-                          <button type="button" className="party-name-link" title={`See all bills for ${customer.name}`}
-                            aria-label={`See all bills for ${customer.name}`} onClick={() => setBillsCustomerId(customer.id)}>{customer.name}</button>
+                          {/* Edit sits by the name: in the Actions column it was past the right edge of a
+                              laptop screen, where nobody found it (the owner, January 2027). */}
+                          <div className="flex items-center gap-2">
+                            <button type="button" className="party-name-link" title={`See all bills for ${customer.name}`}
+                              aria-label={`See all bills for ${customer.name}`} onClick={() => setBillsCustomerId(customer.id)}>{customer.name}</button>
+                            <button type="button" className="btn btn-secondary btn-sm" aria-label={`Edit ${customer.name}`} title="Change the name, address, phone or GSTIN" onClick={() => setEditingCustomer(customer)}><Pencil size={12} aria-hidden="true" /> Edit</button>
+                          </div>
                           <div className="text-muted text-sm flex items-center gap-2" style={{ maxWidth: '260px', marginTop: '2px' }}>
                             <MapPin size={12} />
                             <span className="truncate">{customer.address || 'No address on file'}</span>
@@ -416,7 +421,6 @@ export default function CustomersPage() {
                             <button className="btn btn-ghost btn-sm" aria-label={`Draft payment reminder for ${customer.name}`} title="Draft a payment reminder" disabled={!customer.balance} onClick={() => setReminderCustomer(customer)}><Sparkles size={14} /></button>
                             {/* Available whatever the grade — a New customer is often exactly who
                                 you want to make an opening offer to. */}
-                            <button className="btn btn-ghost btn-sm" aria-label={`Edit ${customer.name}`} title="Edit address, phone, GSTIN" onClick={() => setEditingCustomer(customer)}><Pencil size={14} /></button>
                             <button className="btn btn-ghost btn-sm" aria-label={`Draft an offer for ${customer.name}`} title="Draft an offer" disabled={!insight} onClick={() => setOfferCustomerId(customer.id)}><Tag size={14} /></button>
                           </div>
                         </td>
@@ -478,8 +482,19 @@ export default function CustomersPage() {
           customer={editingCustomer}
           existingCustomers={customers}
           onClose={() => setEditingCustomer(null)}
-          onSave={(data) => updateCustomer(editingCustomer.id, data)}
-          onCreated={(customer) => { setEditingCustomer(null); setFeedback(`${customer.name} updated. Bills show the new details next time they are opened.`); }}
+          onSave={async (data) => {
+            const saved = await updateCustomer(editingCustomer.id, data);
+            // A new name is on the customer's bills too, and this page finds them by it.
+            if (saved.name !== editingCustomer.name) await reloadInvoices();
+            return saved;
+          }}
+          onCreated={(customer) => {
+            const was = editingCustomer.name;
+            setEditingCustomer(null);
+            setFeedback(customer.name !== was
+              ? `${was} is now ${customer.name}, on earlier bills, payments and quotations too.`
+              : `${customer.name} updated. Bills show the new details next time they are opened.`);
+          }}
         />
       )}
       {showModal && (

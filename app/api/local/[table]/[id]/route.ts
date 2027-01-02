@@ -1,4 +1,4 @@
-import { dbErrorMessage, getRow, isCompanyScoped, isKnownTable, updateRow, deleteRow, deleteCompany, retireChequesFor } from '@/lib/db';
+import { dbErrorMessage, getRow, isBusinessRuleError, isCompanyScoped, isKnownTable, renameCustomer, updateRow, deleteRow, deleteCompany, retireChequesFor } from '@/lib/db';
 import { ownerAccess, requireOwnCompanyRow } from '@/lib/auth/dal';
 import { TABLES } from '@/lib/db/schema';
 import { refuseGenericWrite, withoutProtectedColumns } from '@/lib/generic-write-guard';
@@ -34,6 +34,22 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ta
     delete patch.company_id;
     if (Object.keys(patch).length === 0) return Response.json({ error: 'Nothing here can be changed this way.' }, { status: 400 });
     const before = await getRow(table, decodedId);
+    // Bills and payments find a customer by name, so a new name has to reach all of them: never set
+    // on the customer alone (scripts/rename-customer.sql).
+    if (table === 'customers' && 'name' in patch) {
+      const name = String(patch.name ?? '');
+      delete patch.name;
+      if (!before) return Response.json({ error: 'Not found' }, { status: 404 });
+      if (name !== before.name) {
+        const moved = await renameCustomer(String(before.company_id ?? ''), decodedId, name);
+        await recordAudit({
+          companyId: String(before.company_id ?? ''), action: 'customers.rename', entity: 'customers', entityId: decodedId,
+          summary: `Changed the customer ${String(before.name ?? '')} to ${moved.name}`,
+          details: { before: before.name, after: moved.name, bills: moved.bills, payments: moved.payments, quotations: moved.quotations },
+        });
+      }
+      if (Object.keys(patch).length === 0) return Response.json(await getRow(table, decodedId));
+    }
     const row = await updateRow(table, decodedId, patch);
     if (!row) return Response.json({ error: 'Not found' }, { status: 404 });
     await recordAudit({
@@ -46,6 +62,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ta
     return Response.json(row);
   } catch (error) {
     console.error(`PATCH /api/local/${table}/${id} failed:`, error);
+    // Refused by a rule written in plain words, e.g. a name another customer already has.
+    if (isBusinessRuleError(error)) return Response.json({ error: dbErrorMessage(error, 'That change was refused.') }, { status: 422 });
     return Response.json({ error: dbErrorMessage(error, 'Failed to update record.') }, { status: 500 });
   }
 }

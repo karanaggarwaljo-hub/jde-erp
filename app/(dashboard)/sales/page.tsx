@@ -212,6 +212,8 @@ export default function SalesPage() {
   const [search, setSearch] = useState('');
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
   const [showAddCustomer, setShowAddCustomer] = useState(false);
+  // The customer form opened from a quotation: a new customer, or the one chosen on it to change.
+  const [quoteCustomerForm, setQuoteCustomerForm] = useState<{ customer?: Customer } | null>(null);
   // A GST number typed on the bill for a customer not saved yet: the new-customer form starts with it.
   const [newCustomerGstin, setNewCustomerGstin] = useState('');
   const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
@@ -591,6 +593,8 @@ export default function SalesPage() {
     // Back to the search box once the dialog has gone, ready for the next part.
     window.setTimeout(() => quotePicker.current?.querySelector('input')?.focus(), 0);
   };
+  // The saved customer chosen on the quotation, if any: the one its Edit button opens.
+  const quoteCustomerRow = customers.find((entry) => entry.name === quoteCustomer);
   const addQuoteOneOff = (item: OneOffItem) => setQuoteLines((current) => addOneOffLine(current, item).lines);
 
   // Saves the quotation on screen, either parked as a draft or confirmed as final. Deliberately
@@ -1703,7 +1707,7 @@ export default function SalesPage() {
         <div className="modal-header"><div><h3 id="quotation-modal-title" className="modal-title">{editingQuotation ? `Edit ${editingQuotation.id}` : 'Create Quotation'}</h3><p className="text-muted text-sm">Saving a quotation never changes inventory or customer balances.</p></div><button type="button" className="btn btn-ghost btn-sm" aria-label="Close" onClick={() => { setShowQuotationModal(false); setEditingQuotation(null); }}>✕</button></div>
         <div className="modal-body flex flex-col gap-4">
           {quotationError && <div className="alert alert-danger" role="alert">{quotationError}</div>}
-          <div className="form-grid-2"><div className="form-group"><label className="form-label" htmlFor="quote-customer">Customer (optional)</label><select id="quote-customer" className="form-input form-select" value={quoteCustomer} onChange={(event) => setQuoteCustomer(event.target.value)}><option value="">No name</option>{customers.map((entry) => <option key={entry.id} value={entry.name}>{entry.name}</option>)}</select>{!quoteCustomer && <small className="text-muted">It prints without a name. You need a customer only to turn it into a bill.</small>}</div><div className="form-group"><label className="form-label">Quote Date</label><input required type="date" className="form-input" value={quoteDate} onChange={(event) => setQuoteDate(event.target.value)} /></div><div className="form-group"><label className="form-label">Valid Until</label><input required type="date" min={quoteDate} className="form-input" value={quoteValidity} onChange={(event) => setQuoteValidity(event.target.value)} /></div></div>
+          <div className="form-grid-2"><div className="form-group"><label className="form-label" htmlFor="quote-customer">Customer (optional)</label><div className="flex gap-2"><select id="quote-customer" className="form-input form-select" style={{ minWidth: 0 }} value={quoteCustomer} onChange={(event) => setQuoteCustomer(event.target.value)}><option value="">No name</option>{customers.map((entry) => <option key={entry.id} value={entry.name}>{entry.name}</option>)}</select>{quoteCustomerRow && <button type="button" className="btn btn-secondary btn-sm" aria-label={`Edit ${quoteCustomerRow.name}`} title="Change this customer's name, address, phone or GSTIN" disabled={savingQuotation || savingQuoteDraft} onClick={() => setQuoteCustomerForm({ customer: quoteCustomerRow })}><Pencil size={13} aria-hidden="true" /> Edit</button>}<button type="button" className="btn btn-secondary btn-sm" aria-label="New customer" title="Add a new customer" disabled={savingQuotation || savingQuoteDraft} onClick={() => setQuoteCustomerForm({})}>+ New</button></div>{!quoteCustomer && <small className="text-muted">Press New to add a name. Left at No name, it prints without one.</small>}</div><div className="form-group"><label className="form-label">Quote Date</label><input required type="date" className="form-input" value={quoteDate} onChange={(event) => setQuoteDate(event.target.value)} /></div><div className="form-group"><label className="form-label">Valid Until</label><input required type="date" min={quoteDate} className="form-input" value={quoteValidity} onChange={(event) => setQuoteValidity(event.target.value)} /></div></div>
           <div className="card card-sm bg-surface">
             <div className="flex justify-between items-center gap-2" style={{ flexWrap: 'wrap', marginBottom: '10px' }}>
               <div>
@@ -2027,6 +2031,24 @@ export default function SalesPage() {
           onClose={() => { setShowAddCustomer(false); setNewCustomerGstin(''); }}
           onSave={createCustomer}
           onCreated={(newCustomer) => { setCustomer(newCustomer.name); setShowAddCustomer(false); setNewCustomerGstin(''); }}
+        />
+      )}
+
+      {/* After the quotation in the page, so it opens over it. */}
+      {showQuotationModal && quoteCustomerForm && (
+        <AddCustomerModal
+          customer={quoteCustomerForm.customer}
+          existingCustomers={customers}
+          onClose={() => setQuoteCustomerForm(null)}
+          onSave={async (data) => {
+            const changing = quoteCustomerForm.customer;
+            if (!changing) return createCustomer(data);
+            const saved = await updateCustomer(changing.id, data);
+            // A new name is on the customer's bills, payments and quotations too.
+            if (saved.name !== changing.name) await Promise.all([reloadInvoices(), reloadQuotations(), reloadPayments()]);
+            return saved;
+          }}
+          onCreated={(saved) => { setQuoteCustomer(saved.name); setQuoteCustomerForm(null); }}
         />
       )}
 
