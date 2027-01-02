@@ -101,16 +101,22 @@ export default function AddCustomerModal({ onClose, onSave, onCreated, customer,
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setError('');
+    // Bills find a customer by name, so two customers may not share one. The same name is allowed to
+    // stay where it is on an edit.
+    const name = form.name.trim().replace(/\s+/g, ' ');
+    const sameName = name !== text(customer?.name) && existingCustomers?.find((other) => other.id !== customer?.id && text(other.name).trim().toLowerCase() === name.toLowerCase());
+    if (sameName) {
+      setError(`${sameName.name} is already saved as a customer. Choose that one, or add something to tell them apart, like the city.`);
+      return;
+    }
     setSaving(true);
     try {
-      // An edit leaves the name alone: bills, payments and the balance find the customer by it.
-      const { name, ...details } = form;
       const shippingAddress = form.shipping_address.trim() || null;
       // Blank is "not checked"; a date only goes with a status.
       const gstStatus = isGstStatus(form.gst_status) && form.gstin.trim() ? form.gst_status : null;
       const gstChecked = gstStatus ? form.gst_checked_on || null : null;
       const created = await onSave(editing
-        ? { ...details, shipping_address: shippingAddress, gst_status: gstStatus, gst_checked_on: gstChecked }
+        ? { ...form, name, shipping_address: shippingAddress, gst_status: gstStatus, gst_checked_on: gstChecked }
         : { ...form, name, shipping_address: shippingAddress, gst_status: gstStatus, gst_checked_on: gstChecked, balance: 0 });
       onCreated(created);
     } catch (err) {
@@ -153,10 +159,10 @@ export default function AddCustomerModal({ onClose, onSave, onCreated, customer,
                   <div><strong>This GSTIN is {shownLookup.details.status} on the GST records.</strong> Check with the customer before giving a GST bill.</div>
                 )}
                 <div className="flex gap-2" style={{ flexWrap: 'wrap', marginTop: 6 }}>
-                  {!editing && form.name.trim() !== shownLookup.details.legalName && (
+                  {form.name.trim() !== shownLookup.details.legalName && (
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => setForm((current) => ({ ...current, name: shownLookup.details.legalName }))}>Use this name</button>
                   )}
-                  {!editing && shownLookup.details.tradeName && form.name.trim() !== shownLookup.details.tradeName && (
+                  {shownLookup.details.tradeName && form.name.trim() !== shownLookup.details.tradeName && (
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => setForm((current) => ({ ...current, name: shownLookup.details.tradeName }))}>Use the trade name</button>
                   )}
                   {shownLookup.details.address && form.address.trim() !== shownLookup.details.address && (
@@ -202,7 +208,7 @@ export default function AddCustomerModal({ onClose, onSave, onCreated, customer,
             </div>
           )}
         </div>
-        <div className="form-group"><label className="form-label">Customer / Business Name *</label><input className="form-input" required placeholder="e.g. Acme Motors" value={form.name} disabled={editing} onChange={(event) => setForm({ ...form, name: event.target.value })} />{editing && <span className="text-muted" style={{ fontSize: 12 }}>The name stays as it is: bills and payments are linked to it.</span>}</div>
+        <div className="form-group"><label className="form-label" htmlFor="customer-name">Customer / Business Name *</label><input id="customer-name" className="form-input" required maxLength={150} placeholder="e.g. Acme Motors" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />{editing && <span className="text-muted" style={{ fontSize: 12 }}>A new name also changes on this customer&apos;s earlier bills, payments and quotations.</span>}</div>
         <div className="form-grid-2">
           <div className="form-group"><label className="form-label">Phone</label><input className="form-input" placeholder="10-digit number" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></div>
           <div className="form-group"><label className="form-label">Email</label><input type="email" className="form-input" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></div>

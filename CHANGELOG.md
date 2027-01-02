@@ -2,6 +2,18 @@
 
 All notable changes to JDE ERP, in plain language, newest first.
 
+## 2027-01-02 — Customers: change the name, and add one from a quotation
+
+You said there was no way to add or change a customer's name.
+
+- **On a quotation**, beside the customer box: **New** adds a customer (only the name is needed), and
+  **Edit** changes the one you have chosen.
+- **On the Customers page**, there is an **Edit** button beside each name, and the name can now be
+  changed there. It used to be a small pencil past the right edge of the screen.
+- **A new name changes everywhere at once:** the customer's earlier bills, payments, quotations, job
+  cards and cheques. What they owe does not change. A cancelled bill keeps the name it was issued with.
+- **Two customers cannot have the same name**, because their bills could not be told apart.
+
 ## 2027-01-01 — Quotations: add items not in Stock, no customer name needed, and a plain letterhead
 
 You asked to add an item on the quotation itself when it is not in Stock, not to be forced to choose a
