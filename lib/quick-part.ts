@@ -80,16 +80,16 @@ function amount(value: string): number | null {
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** An item quoted without being added to Stock: only what the quotation prints. */
+/** An item quoted or sold without being added to Stock: only what the paper needs. */
 export type OneOffItem = { partNumber: string; name: string; price: number };
 
-/** Checks the same form for an item that goes on the quotation only. The boxes that describe a part
+/** Checks the same form for an item that goes on the quotation or sale only. The boxes that describe a part
  *  in Stock are not looked at. */
 export function checkOneOffItem(form: QuickPartForm): { ok: true; item: OneOffItem } | { ok: false; error: string } {
   const name = form.name.trim().replace(/\s+/g, ' ');
   if (!name) return { ok: false, error: "Type the item's name." };
   const price = amount(form.salePrice);
-  if (price === null || price <= 0) return { ok: false, error: 'Type the price you are quoting.' };
+  if (price === null || price <= 0) return { ok: false, error: 'Type the price.' };
   return { ok: true, item: { partNumber: form.partNumber.trim().toUpperCase(), name, price } };
 }
 

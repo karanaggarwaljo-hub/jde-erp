@@ -20,6 +20,8 @@ test('the menu still reaches every screen it reached before', () => {
     '/cheques',
     // Added October 2026: every invoice issued and supplier bill uploaded.
     '/documents',
+    // Added January 2027: every sale of the day, and sales with no bill given.
+    '/daily-sales',
     // Added October 2026: machines in for repair.
     '/jobs',
     // Added November 2026: articles for the website, written with AI.
@@ -41,7 +43,7 @@ test('every screen appears in the menu exactly once', () => {
  *  everyday screens each a row of their own, and only the occasional ones tucked under More. */
 test('the menu is one plain list, in the order of a working day, with More last', () => {
   assert.deepEqual(navItems.map((entry) => entry.name), [
-    'Home', 'Day Book', 'Sales', 'Purchases', 'Expenses', 'Stock', 'Customers', 'Suppliers', 'Reports', 'More',
+    'Home', 'Day Book', 'Daily Sales', 'Sales', 'Purchases', 'Expenses', 'Stock', 'Customers', 'Suppliers', 'Reports', 'More',
   ]);
   const more = navItems[navItems.length - 1];
   assert.ok(isMenu(more));

@@ -1,3 +1,4 @@
+import type { CounterSale } from '@/lib/counter-sale';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
 import { BACKUP_TABLES, TABLES, isWritableTable, type TableName } from './schema';
@@ -384,6 +385,18 @@ export type SaveSalesInvoiceInput = {
   gstAmount: number;
   gstMode: 'inclusive' | 'exclusive';
 };
+
+/** Records a sale with no bill given, or changes one, in one transaction (jde_save_counter_sale,
+ *  scripts/counter-sales.sql). The database gives a new one its CS- number. */
+export async function saveCounterSale(companyId: string, saleId: string | null, sale: CounterSale): Promise<Record<string, unknown>> {
+  const { data, error } = await getClient().rpc('jde_save_counter_sale', {
+    p_company_id: companyId, p_sale_id: saleId, p_customer_id: sale.customerId, p_date: sale.date, p_items: sale.items,
+    p_total: sale.total, p_paid: sale.paid, p_status: sale.status, p_mode: sale.mode,
+    p_gst_percent: sale.gstPercent, p_gst_amount: sale.gstAmount,
+  }).single();
+  if (error) throw error;
+  return data as Record<string, unknown>;
+}
 
 /** Changes a customer's name on the customer and on every bill, receipt, quotation and other record
  *  that carries it, in one transaction (jde_rename_customer, scripts/rename-customer.sql). */
